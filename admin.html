@@ -31,10 +31,10 @@
       <button id="newProductButton" class="primary" type="button">＋ Add product</button>
     </div>
 
-    <div class="stats">
-      <div class="stat"><span>Total products</span><strong id="totalCount">0</strong></div>
-      <div class="stat"><span>Visible in store</span><strong id="activeCount">0</strong></div>
-      <div class="stat"><span>Hidden products</span><strong id="hiddenCount">0</strong></div>
+    <div class="stats" aria-label="Filter products by visibility">
+      <button class="stat active" type="button" data-filter="all" aria-pressed="true"><span>Total products</span><strong id="totalCount">0</strong><small>Click to view all</small></button>
+      <button class="stat" type="button" data-filter="visible" aria-pressed="false"><span>Visible in store</span><strong id="activeCount">0</strong><small>Click to view visible products</small></button>
+      <button class="stat" type="button" data-filter="hidden" aria-pressed="false"><span>Hidden products</span><strong id="hiddenCount">0</strong><small>Click to view hidden products</small></button>
     </div>
 
     <section id="editor" class="editor hidden">
