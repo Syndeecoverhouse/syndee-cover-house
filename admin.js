@@ -1,274 +1,129 @@
 (() => {
 "use strict";
-
 const $ = id => document.getElementById(id);
-const loginPanel = $("loginPanel");
-const dashboard = $("dashboard");
-const productForm = $("productForm");
-let products = [];
-let editingId = null;
-let currentFilter = "all";
+const loginPanel=$("loginPanel"),dashboard=$("dashboard"),productForm=$("productForm");
+let products=[],editingId=null,currentFilter="all";
+const money=value=>"৳"+Number(value||0).toLocaleString("en-BD");
+const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(url,options={}) {
+ const response=await fetch(url,{credentials:"same-origin",...options});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok) throw new Error(data.error||data.message||"Something went wrong.");
+ return data;
+}
+function showDashboard(){loginPanel.classList.add("hidden");dashboard.classList.remove("hidden");$("logoutButton").classList.remove("hidden");$("adminStatus").textContent="Signed in securely";loadProducts();}
+function showLogin(){dashboard.classList.add("hidden");loginPanel.classList.remove("hidden");$("logoutButton").classList.add("hidden");$("adminStatus").textContent="Secure admin area";}
+async function checkSession(){try{const d=await api("/api/admin/session");if(d.authenticated)showDashboard();else showLogin();}catch(e){showLogin();$("loginMessage").textContent=e.message;}}
+$("loginForm").addEventListener("submit",async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$("loginMessage").textContent="Signing in…";try{await api("/api/admin/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("loginPassword").value})});$("loginPassword").value="";$("loginMessage").textContent="";showDashboard();}catch(err){$("loginMessage").textContent=err.message;}finally{b.disabled=false;}});
+$("logoutButton").addEventListener("click",async()=>{try{await api("/api/admin/logout",{method:"POST"});}catch(_){}showLogin();});
 
-const money = value => "৳" + Number(value || 0).toLocaleString("en-BD");
-const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const splitList = value => value.split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+function resetEditor(){
+ editingId=null;productForm.reset();$("productId").value="";$("productActive").checked=true;
+ $("editorTitle").textContent="Add a product family";$("saveButton").textContent="Save product family";$("formMessage").textContent="";
+ $("variantRows").innerHTML="";addVariantRow();
+}
+function addVariantRow(v={}){
+ const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);
+ const set=(field,value)=>{const el=row.querySelector('[data-field="'+field+'"]');if(el&&value!==undefined&&value!==null)el.value=value;};
+ set("id",v.id||"");set("model",v.model||"");set("colour",v.colour||"");set("price",v.price??850);set("regularPrice",v.regularPrice??1150);set("stock",v.stock);set("sku",v.sku||"");
+ const active=row.querySelector('[data-field="active"]');active.checked=v.active!==false;
+ const preview=row.querySelector('[data-field="preview"]');
+ if(v.image){preview.src=v.image;preview.classList.remove("hidden");}
+ row.querySelector('[data-remove-variant]').addEventListener("click",()=>{row.remove();if(!$("variantRows").children.length)addVariantRow();});
+ const file=row.querySelector('[data-field="image"]');
+ file.addEventListener("change",async()=>{
+  const f=file.files[0];if(!f)return;
+  try{const compressed=await compressImage(f);file._compressedFile=compressed;preview.src=URL.createObjectURL(compressed);preview.classList.remove("hidden");}
+  catch(err){$("formMessage").textContent=err.message;file.value="";}
+ });
+ $("variantRows").appendChild(row);
+}
+function openEditor(p=null){
+ resetEditor();editingId=p?.id||null;
+ if(p){
+  $("editorTitle").textContent="Edit product family";$("saveButton").textContent="Update product family";
+  $("productId").value=p.id;$("productName").value=p.name||"";$("productCategory").value=p.category||"Phone Covers";
+  $("productBrand").value=p.brand||"";$("productTag").value=p.tag||"";$("productDescription").value=p.description||"";
+  $("productActive").checked=p.active!==false;$("variantRows").innerHTML="";
+  (p.variants||[]).forEach(v=>addVariantRow(v));
+ }
+ $("editor").classList.remove("hidden");$("editor").scrollIntoView({behavior:"smooth",block:"start"});
+}
+$("newProductButton").addEventListener("click",()=>openEditor());
+$("addVariantButton").addEventListener("click",()=>addVariantRow());
+$("cancelEdit").addEventListener("click",()=>$("editor").classList.add("hidden"));
+$("cancelEditBottom").addEventListener("click",()=>$("editor").classList.add("hidden"));
 
-async function api(url, options = {}) {
-  const response = await fetch(url, { credentials:"same-origin", ...options });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || data.message || "Something went wrong.");
-  return data;
+async function compressImage(file){
+ if(!file.type.startsWith("image/"))throw new Error("Please choose an image.");
+ const image=await createImageBitmap(file),maxSide=1400,scale=Math.min(1,maxSide/Math.max(image.width,image.height));
+ const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+ const context=canvas.getContext("2d");context.fillStyle="#fff";context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);image.close();
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.82));
+ if(!blob||blob.size>1200000)throw new Error("Image is too large after compression.");
+ return new File([blob],file.name.replace(/\.[^.]+$/,"")+".jpg",{type:"image/jpeg"});
 }
 
-function showDashboard() {
-  loginPanel.classList.add("hidden");
-  dashboard.classList.remove("hidden");
-  $("logoutButton").classList.remove("hidden");
-  $("adminStatus").textContent = "Signed in securely";
-  loadProducts();
-}
-
-function showLogin() {
-  dashboard.classList.add("hidden");
-  loginPanel.classList.remove("hidden");
-  $("logoutButton").classList.add("hidden");
-  $("adminStatus").textContent = "Secure admin area";
-}
-
-async function checkSession() {
-  try {
-    const data = await api("/api/admin/session");
-    if (data.authenticated) showDashboard();
-    else showLogin();
-  } catch (error) {
-    showLogin();
-    $("loginMessage").textContent = error.message;
+productForm.addEventListener("submit",async e=>{
+ e.preventDefault();const button=$("saveButton");button.disabled=true;$("formMessage").textContent="Saving product family and variants…";
+ try{
+  const rows=[...$("variantRows").children],variants=[];
+  if(!rows.length)throw new Error("Add at least one model and colour combination.");
+  const form=new FormData();
+  form.set("name",$("productName").value.trim());form.set("category",$("productCategory").value);form.set("brand",$("productBrand").value.trim());
+  form.set("tag",$("productTag").value.trim());form.set("description",$("productDescription").value.trim());form.set("active",$("productActive").checked?"true":"false");
+  for(let i=0;i<rows.length;i++){
+   const row=rows[i],get=field=>row.querySelector('[data-field="'+field+'"]');
+   const stock=get("stock").value;
+   const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour:get("colour").value.trim(),
+    price:get("price").value,regularPrice:get("regularPrice").value,stock:stock===""?null:Number(stock),
+    sku:get("sku").value.trim(),active:get("active").checked};
+   if(!variant.model||!variant.colour)throw new Error("Every variant needs a phone model and colour.");
+   variants.push(variant);
+   const file=get("image")._compressedFile||get("image").files[0];
+   if(file)form.set("variantImage_"+i,file,file.name);
   }
-}
-
-$("loginForm").addEventListener("submit", async event => {
-  event.preventDefault();
-  const button = event.submitter;
-  button.disabled = true;
-  $("loginMessage").textContent = "Signing in…";
-  try {
-    await api("/api/admin/login", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({password:$("loginPassword").value})
-    });
-    $("loginPassword").value = "";
-    $("loginMessage").textContent = "";
-    showDashboard();
-  } catch (error) {
-    $("loginMessage").textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
+  form.set("variants",JSON.stringify(variants));
+  const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
+  await api(endpoint,{method:editingId?"PUT":"POST",body:form});
+  $("formMessage").textContent="Saved successfully.";await loadProducts();
+  setTimeout(()=>{$("editor").classList.add("hidden");resetEditor();},500);
+ }catch(err){$("formMessage").textContent=err.message;}finally{button.disabled=false;}
 });
 
-$("logoutButton").addEventListener("click", async () => {
-  try { await api("/api/admin/logout", {method:"POST"}); } catch (_) {}
-  showLogin();
+async function loadProducts(){
+ $("productList").innerHTML='<p class="muted">Loading product families…</p>';
+ try{const d=await api("/api/admin/products");products=d.products||[];
+ $("totalCount").textContent=products.length;$("activeCount").textContent=products.filter(p=>p.active!==false).length;
+ $("hiddenCount").textContent=products.filter(p=>p.active===false).length;renderProducts();}
+ catch(err){$("productList").innerHTML='<p class="message">'+esc(err.message)+'</p>';}
+}
+function renderProducts(){
+ const query=$("productSearch").value.trim().toLowerCase();
+ const filtered=products.filter(p=>(currentFilter!=="visible"||p.active!==false)&&(currentFilter!=="hidden"||p.active===false));
+ const list=filtered.filter(p=>[p.name,p.brand,p.category,...(p.models||[]),...(p.variants||[]).flatMap(v=>[v.model,v.colour,v.sku])].join(" ").toLowerCase().includes(query));
+ if(!list.length){$("productList").innerHTML='<p class="muted">No product families found in this view.</p>';return;}
+ $("productList").innerHTML=list.map(p=>{
+  const count=(p.variants||[]).length,models=[...new Set((p.variants||[]).map(v=>v.model))];
+  const min=Math.min(...(p.variants||[]).map(v=>Number(v.price)||0));
+  const stock=(p.variants||[]).filter(v=>v.stock!==null&&v.stock!==undefined).length;
+  const thumb=(p.variants||[]).find(v=>v.image)?.image;
+  return `<article class="product-row">${thumb?'<img class="product-thumb" src="'+esc(thumb)+'" alt="">':'<div class="product-thumb"></div>'}
+   <div><div class="product-name">${esc(p.name)} <span class="status ${p.active===false?"off":""}">${p.active===false?"Hidden":"Visible"}</span></div>
+   <div class="product-meta">${esc(p.brand)} · ${esc(p.category)}<br>${models.length} phone models · ${count} model/colour combinations<br>From ${money(min)} · Stock entered for ${stock}/${count} combinations</div></div>
+   <div class="product-actions"><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" data-toggle="${esc(p.id)}">${p.active===false?"Show":"Hide"}</button><button type="button" data-delete="${esc(p.id)}">Delete</button></div></article>`;
+ }).join("");
+}
+document.querySelector(".stats").addEventListener("click",e=>{
+ const b=e.target.closest("[data-filter]");if(!b)return;currentFilter=b.dataset.filter;
+ document.querySelectorAll(".stat[data-filter]").forEach(x=>{const on=x.dataset.filter===currentFilter;x.classList.toggle("active",on);x.setAttribute("aria-pressed",String(on));});renderProducts();
 });
-
-function resetEditor() {
-  editingId = null;
-  productForm.reset();
-  $("productId").value = "";
-  $("productActive").checked = true;
-  $("imagePreview").src = "";
-  $("imagePreview").classList.add("hidden");
-  $("editorTitle").textContent = "Add a product";
-  $("saveButton").textContent = "Save product";
-  $("formMessage").textContent = "";
-  $("productImage").required = false;
-}
-
-function openEditor(product = null) {
-  resetEditor();
-  editingId = product?.id || null;
-  if (product) {
-    $("editorTitle").textContent = "Edit product";
-    $("saveButton").textContent = "Update product";
-    $("productId").value = product.id;
-    $("productName").value = product.name || "";
-    $("productCategory").value = product.category || "Phone Covers";
-    $("productBrand").value = product.brand || "";
-    $("productModels").value = (product.models || []).join(", ");
-    $("productColours").value = (product.colours || []).join(", ");
-    $("productPrice").value = product.price ?? "";
-    $("productRegularPrice").value = product.regularPrice ?? "";
-    $("productTag").value = product.tag || "";
-    $("productDescription").value = product.description || "";
-    $("productActive").checked = Boolean(product.active);
-    if (product.image) {
-      $("imagePreview").src = product.image;
-      $("imagePreview").classList.remove("hidden");
-    }
-  }
-  $("editor").classList.remove("hidden");
-  $("editor").scrollIntoView({behavior:"smooth",block:"start"});
-}
-
-$("newProductButton").addEventListener("click", () => openEditor());
-$("cancelEdit").addEventListener("click", () => $("editor").classList.add("hidden"));
-$("cancelEditBottom").addEventListener("click", () => $("editor").classList.add("hidden"));
-
-$("productImage").addEventListener("change", async () => {
-  const file = $("productImage").files[0];
-  if (!file) return;
-  try {
-    const compressed = await compressImage(file);
-    $("imagePreview").src = URL.createObjectURL(compressed);
-    $("imagePreview").classList.remove("hidden");
-    $("productImage").dataset.compressed = "yes";
-    $("productImage")._compressedFile = compressed;
-  } catch (error) {
-    $("formMessage").textContent = "Could not prepare this image. Please choose another file.";
-  }
-});
-
-async function compressImage(file) {
-  if (!file.type.startsWith("image/")) throw new Error("Please choose an image.");
-  const image = await createImageBitmap(file);
-  const maxSide = 1400;
-  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#ffffff";
-  context.fillRect(0,0,canvas.width,canvas.height);
-  context.drawImage(image,0,0,canvas.width,canvas.height);
-  image.close();
-  const blob = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",0.82));
-  if (!blob || blob.size > 1_200_000) throw new Error("Image is too large after compression.");
-  return new File([blob], file.name.replace(/\.[^.]+$/,"") + ".jpg", {type:"image/jpeg"});
-}
-
-productForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const button = $("saveButton");
-  button.disabled = true;
-  $("formMessage").textContent = "Saving product…";
-  try {
-    const form = new FormData();
-    form.set("name",$("productName").value.trim());
-    form.set("category",$("productCategory").value);
-    form.set("brand",$("productBrand").value.trim());
-    form.set("models",JSON.stringify(splitList($("productModels").value)));
-    form.set("colours",JSON.stringify(splitList($("productColours").value)));
-    form.set("price",$("productPrice").value);
-    form.set("regularPrice",$("productRegularPrice").value);
-    form.set("tag",$("productTag").value.trim());
-    form.set("description",$("productDescription").value.trim());
-    form.set("active",$("productActive").checked ? "true" : "false");
-    const selectedFile = $("productImage")._compressedFile || $("productImage").files[0];
-    if (selectedFile) form.set("image",selectedFile,selectedFile.name);
-
-    const endpoint = editingId ? "/api/admin/products/" + encodeURIComponent(editingId) : "/api/admin/products";
-    await api(endpoint,{method:editingId ? "PUT" : "POST",body:form});
-    $("formMessage").textContent = "Saved successfully.";
-    $("productImage")._compressedFile = null;
-    $("productImage").value = "";
-    await loadProducts();
-    setTimeout(() => {
-      $("editor").classList.add("hidden");
-      resetEditor();
-    },500);
-  } catch (error) {
-    $("formMessage").textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-});
-
-async function loadProducts() {
-  $("productList").innerHTML = '<p class="muted">Loading products…</p>';
-  try {
-    const data = await api("/api/admin/products");
-    products = data.products || [];
-    $("totalCount").textContent = products.length;
-    $("activeCount").textContent = products.filter(p => p.active).length;
-    $("hiddenCount").textContent = products.filter(p => !p.active).length;
-    renderProducts();
-  } catch (error) {
-    $("productList").innerHTML = '<p class="message">' + esc(error.message) + '</p>';
-  }
-}
-
-function renderProducts() {
-  const query = $("productSearch").value.trim().toLowerCase();
-  const filtered = products.filter(p => {
-    if (currentFilter === "visible" && !p.active) return false;
-    if (currentFilter === "hidden" && p.active) return false;
-    return true;
-  });
-  const visible = filtered.filter(p => [p.name,p.brand,p.category,...(p.models||[]),...(p.colours||[])].join(" ").toLowerCase().includes(query));
-  if (!visible.length) {
-    $("productList").innerHTML = '<p class="muted">No products found in this view.</p>';
-    return;
-  }
-  $("productList").innerHTML = visible.map(p => `
-    <article class="product-row">
-      ${p.image ? `<img class="product-thumb" src="${esc(p.image)}" alt="">` : '<div class="product-thumb"></div>'}
-      <div>
-        <div class="product-name">${esc(p.name)} <span class="status ${p.active ? "" : "off"}">${p.active ? "Visible" : "Hidden"}</span></div>
-        <div class="product-meta">${esc(p.brand)} · ${esc(p.category)}<br>${esc((p.models||[]).join(", "))}<br>${money(p.price)} ${p.regularPrice ? " · Regular " + money(p.regularPrice) : ""} · ${esc((p.colours||[]).join(", "))}</div>
-      </div>
-      <div class="product-actions">
-        <button type="button" data-edit="${esc(p.id)}">Edit</button>
-        <button type="button" data-toggle="${esc(p.id)}">${p.active ? "Hide" : "Show"}</button>
-        <button type="button" data-delete="${esc(p.id)}">Delete</button>
-      </div>
-    </article>
-  `).join("");
-}
-
-document.querySelector(".stats").addEventListener("click", event => {
-  const button = event.target.closest("[data-filter]");
-  if (!button) return;
-  currentFilter = button.dataset.filter;
-  document.querySelectorAll(".stat[data-filter]").forEach(stat => {
-    const selected = stat.dataset.filter === currentFilter;
-    stat.classList.toggle("active", selected);
-    stat.setAttribute("aria-pressed", selected ? "true" : "false");
-  });
-  renderProducts();
-});
-
 $("productSearch").addEventListener("input",renderProducts);
-
-$("productList").addEventListener("click",async event => {
-  const edit = event.target.closest("[data-edit]");
-  const toggle = event.target.closest("[data-toggle]");
-  const del = event.target.closest("[data-delete]");
-  if (edit) {
-    const product = products.find(p => p.id === edit.dataset.edit);
-    if (product) openEditor(product);
-    return;
-  }
-  if (toggle) {
-    const product = products.find(p => p.id === toggle.dataset.toggle);
-    if (!product) return;
-    const form = new FormData();
-    form.set("active",product.active ? "false" : "true");
-    try {
-      await api("/api/admin/products/" + encodeURIComponent(product.id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:!product.active})});
-      await loadProducts();
-    } catch (error) { alert(error.message); }
-    return;
-  }
-  if (del) {
-    const product = products.find(p => p.id === del.dataset.delete);
-    if (!product || !confirm("Permanently delete “" + product.name + "”?")) return;
-    try {
-      await api("/api/admin/products/" + encodeURIComponent(product.id),{method:"DELETE"});
-      await loadProducts();
-    } catch (error) { alert(error.message); }
-  }
+$("productList").addEventListener("click",async e=>{
+ const edit=e.target.closest("[data-edit]"),toggle=e.target.closest("[data-toggle]"),del=e.target.closest("[data-delete]");
+ if(edit){const p=products.find(x=>x.id===edit.dataset.edit);if(p)openEditor(p);return;}
+ if(toggle){const p=products.find(x=>x.id===toggle.dataset.toggle);if(!p)return;try{await api("/api/admin/products/"+encodeURIComponent(p.id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:p.active===false})});await loadProducts();}catch(err){alert(err.message);}return;}
+ if(del){const p=products.find(x=>x.id===del.dataset.delete);if(!p||!confirm("Permanently delete “"+p.name+"” and all its variants?"))return;try{await api("/api/admin/products/"+encodeURIComponent(p.id),{method:"DELETE"});await loadProducts();}catch(err){alert(err.message);}}
 });
-
 checkSession();
 })();
