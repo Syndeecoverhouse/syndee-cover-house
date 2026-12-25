@@ -140,18 +140,18 @@ async function ensureTables(db) {
 
 
 async function readFamilies(db, activeOnly=false) {
-  const familyRows = await db.prepare("SELECT id,data FROM store_product_families ORDER BY created_at DESC").all();
-  const variantRows = await db.prepare("SELECT id,family_id,data FROM store_product_variants ORDER BY created_at ASC").all();
+  const [familyRows,variantRows,legacyImageRows] = await Promise.all([
+    db.prepare("SELECT id,data FROM store_product_families ORDER BY created_at DESC").all(),
+    db.prepare("SELECT id,family_id,data,image FROM store_product_variants ORDER BY created_at ASC").all(),
+    db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all()
+  ]);
+  const legacyImageIds = new Set(legacyImageRows.results.map(row=>row.id));
   const byFamily = new Map();
   for (const row of variantRows.results) {
     const v = JSON.parse(row.data);
     v.image = v.legacyImage ? v.legacyImage : "";
-    const imageRow = await db.prepare("SELECT image FROM store_product_variants WHERE id=?").bind(row.id).first();
-    if (imageRow?.image) v.image = "/api/variant-image/" + encodeURIComponent(row.id);
-    else if (v.imageProductId) {
-      const oldImage = await db.prepare("SELECT image FROM store_products WHERE id=?").bind(v.imageProductId).first();
-      if (oldImage?.image) v.image = "/api/product-image/" + encodeURIComponent(v.imageProductId);
-    }
+    if (row.image) v.image = "/api/variant-image/" + encodeURIComponent(row.id);
+    else if (v.imageProductId && legacyImageIds.has(v.imageProductId)) v.image = "/api/product-image/" + encodeURIComponent(v.imageProductId);
     if (!byFamily.has(row.family_id)) byFamily.set(row.family_id,[]);
     byFamily.get(row.family_id).push(v);
   }
