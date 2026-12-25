@@ -23,7 +23,8 @@ function resetEditor(){
  $("variantRows").innerHTML="";addVariantRow();
 }
 function addVariantRow(v={}){
- const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);\n row.dataset.imageProductId=v.imageProductId||"";row.dataset.legacyImage=v.legacyImage||"";
+ const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);
+ row.dataset.imageProductId=v.imageProductId||"";row.dataset.legacyImage=v.legacyImage||"";
  const set=(field,value)=>{const el=row.querySelector('[data-field="'+field+'"]');if(el&&value!==undefined&&value!==null)el.value=value;};
  set("id",v.id||"");set("model",v.model||"");set("colour",v.colour||"");set("price",v.price??850);set("regularPrice",v.regularPrice??1150);set("stock",v.stock);set("sku",v.sku||"");
  const active=row.querySelector('[data-field="active"]');active.checked=v.active!==false;
