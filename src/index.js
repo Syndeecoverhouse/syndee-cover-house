@@ -122,20 +122,20 @@ export default {
           await env.DB.prepare("DELETE FROM store_admin_attempts WHERE attempted_at < ?").bind(Math.floor(Date.now()/1000)-900).run();
           const expires = String(Math.floor(Date.now()/1000)+SESSION_SECONDS);
           const token = expires+"."+await sign(expires,env.ADMIN_SESSION_SECRET);
-          return json({ok:true},{headers:{"Set-Cookie":cookie(token,SESSION_SECONDS),"Cache-Control":"no-store"}});
+          return json({ok:true},200,{"Set-Cookie":cookie(token,SESSION_SECONDS),"Cache-Control":"no-store"});
         }
 
         if (url.pathname === "/api/admin/session" && request.method === "GET") {
-          return json({authenticated:await validSession(request,env)},{headers:{"Cache-Control":"no-store"}});
+          return json({authenticated:await validSession(request,env)},200,{"Cache-Control":"no-store"});
         }
 
         if (url.pathname === "/api/admin/logout" && request.method === "POST") {
-          return json({ok:true},{headers:{"Set-Cookie":cookie("",0),"Cache-Control":"no-store"}});
+          return json({ok:true},200,{"Set-Cookie":cookie("",0),"Cache-Control":"no-store"});
         }
 
         if (url.pathname === "/api/products" && request.method === "GET") {
           const rows = await getProductRows(env.DB,true);
-          return json({products:rows.map(publicProduct)},{headers:{"Cache-Control":"no-store"}});
+          return json({products:rows.map(publicProduct)},200,{"Cache-Control":"no-store"});
         }
 
         if (url.pathname.startsWith("/api/product-image/") && request.method === "GET") {
