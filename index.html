@@ -132,6 +132,9 @@
   display: block;
   margin-bottom: 10px;
 }
+
+.detail-select{display:block;width:100%;padding:13px;border:1px solid #e9e6e1;background:#fff;font:12px Arial,sans-serif;margin-top:8px}
+.details-add:disabled{opacity:.45;cursor:not-allowed}
 .details-field ul {
   padding-left: 18px;
   line-height: 2;
@@ -468,7 +471,7 @@ document.body.classList.remove("details-open");
 
 let selectedFamily=null;
 let selectedVariant=null;
-function availableVariants(product){return (product.variants||[]).filter(v=>v.active!==false);}
+function availableVariants(product){return (product.variants||[]).filter(v=>v.active!==false&&(v.stock===null||v.stock===undefined||Number(v.stock)>0));}
 function updateVariantSelection(){
  if(!selectedFamily)return;
  const modelSelect=document.getElementById("detailModel");
