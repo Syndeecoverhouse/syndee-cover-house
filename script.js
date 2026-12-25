@@ -5,7 +5,7 @@ let category="All";
 const $=id=>document.getElementById(id);
 const money=n=>"৳"+Number(n||0).toLocaleString("en-BD");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const variants=p=>(p.variants||[]).filter(v=>v.active!==false);
+const variants=p=>(p.variants||[]).filter(v=>v.active!==false&&(v.stock===null||v.stock===undefined||Number(v.stock)>0));
 const findFamily=id=>products.find(p=>p.id===id);
 const findVariant=id=>{for(const p of products){const v=(p.variants||[]).find(x=>x.id===id);if(v)return {family:p,variant:v};}return null;};
 function render(){
@@ -25,7 +25,7 @@ function render(){
    <h3>${esc(p.name)}</h3>
    <p>${esc(colours.join(", "))}</p>
    <p>${esc(models.join(", "))}</p>
-   <div class="price"><strong>From ${money(min)}</strong>${regular?'<del>'+money(regular)+'</del>':""}</div>
+   <div class="price"><strong>${prices.length?"From "+money(min):"Out of stock"}</strong>${regular?'<del>'+money(regular)+'</del>':""}</div>
   </article>`;
  }).join(""):"<p>No products found.</p>";
  renderCart();
