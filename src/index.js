@@ -1,28 +1,213 @@
+const COOKIE_NAME = "syndee_admin";
+const SESSION_SECONDS = 60 * 60 * 12;
+const MAX_IMAGE_BYTES = 1_200_000;
+
+const LEGACY_PRODUCTS = [
+  {id:"vivo-metal-stand-white",name:"Premium Metal Stand Cover",category:"Phone Covers",brand:"Vivo",price:850,regularPrice:1150,models:["Vivo X100 Series","Vivo X200 Series","Vivo X300 Series"],colours:["White"],tag:"Special Offer",description:"",active:true,legacyImage:"images/products/vivo/vivo-x100-x200-x300-premium-metal-stand-white.jpg"},
+  {id:"vivo-metal-stand-gray",name:"Premium Metal Stand Cover",category:"Phone Covers",brand:"Vivo",price:850,regularPrice:1150,models:["Vivo X100 Series","Vivo X200 Series","Vivo X300 Series"],colours:["Gray"],tag:"Special Offer",description:"",active:true,legacyImage:"images/products/vivo/vivo-x100-x200-x300-premium-metal-stand-gray.jpg"},
+  {id:"vivo-metal-stand-black",name:"Premium Metal Stand Cover",category:"Phone Covers",brand:"Vivo",price:850,regularPrice:1150,models:["Vivo X100 Series","Vivo X200 Series","Vivo X300 Series"],colours:["Black"],tag:"Special Offer",description:"",active:true,legacyImage:"images/products/vivo/vivo-x100-x200-x300-premium-metal-stand-black.jpg"},
+  {id:"vivo-leather-magsafe-black",name:"Premium New Leather Cover with MagSafe Support",category:"Phone Covers",brand:"Vivo",price:850,regularPrice:1150,models:["Vivo X100 Series","Vivo X200 Series","Vivo X300 Series"],colours:["Black"],tag:"Special Offer",description:"",active:true,legacyImage:"images/products/vivo/vivo-x100-x200-x300-premium-new-leather-magsafe-black.jpg.jpeg"},
+  {id:"vivo-leather-magsafe-gray",name:"Premium New Leather Cover with MagSafe Support",category:"Phone Covers",brand:"Vivo",price:850,regularPrice:1150,models:["Vivo X100 Series","Vivo X200 Series","Vivo X300 Series"],colours:["Gray"],tag:"Special Offer",description:"",active:true,legacyImage:"images/products/vivo/vivo-x100-x200-x300-premium-new-leather-magsafe-gray.jpg.jpeg"},
+  {id:"vivo-leather-magsafe-white",name:"Premium New Leather Cover with MagSafe Support",category:"Phone Covers",brand:"Vivo",price:850,regularPrice:1150,models:["Vivo X100 Series","Vivo X200 Series","Vivo X300 Series"],colours:["White"],tag:"Special Offer",description:"",active:true,legacyImage:"images/products/vivo/vivo-x100-x200-x300-premium-new-leather-magsafe-white.jpg.jpeg"}
+];
+
+const json = (data, status=200, headers={}) => Response.json(data,{status,headers});
+const safeEqual = (a,b) => {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i=0;i<x.length;i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+};
+
+async function sign(value, secret) {
+  const key = await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value)));
+  return btoa(String.fromCharCode(...sig)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+async function validSession(request, env) {
+  if (!env.ADMIN_PASSWORD || !env.ADMIN_SESSION_SECRET) return false;
+  const cookie = request.headers.get("Cookie") || "";
+  const match = cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith(COOKIE_NAME+"="));
+  if (!match) return false;
+  const token = decodeURIComponent(match.slice(COOKIE_NAME.length+1));
+  const [expires, signature] = token.split(".");
+  if (!expires || !signature || !/^\d+$/.test(expires) || Number(expires) < Math.floor(Date.now()/1000)) return false;
+  return safeEqual(signature,await sign(expires,env.ADMIN_SESSION_SECRET));
+}
+function cookie(value,maxAge) {
+  return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+}
+function sameOrigin(request) {
+  const origin = request.headers.get("Origin");
+  if (!origin) return true;
+  try { return new URL(origin).host === new URL(request.url).host; } catch (_) { return false; }
+}
+async function ensureTables(db) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_products (
+    id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    image BLOB,
+    image_type TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_admin_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    attempted_at INTEGER NOT NULL
+  )`).run();
+  const count = await db.prepare("SELECT COUNT(*) AS total FROM store_products").first();
+  if (!count || count.total === 0) {
+    for (const product of LEGACY_PRODUCTS) {
+      const {legacyImage,...data} = product;
+      const asset = await fetch(new URL("/"+legacyImage, "https://assets.invalid"), {headers:{}});
+      // Static assets are fetched by the caller's ASSETS binding during migration below.
+      await db.prepare("INSERT OR IGNORE INTO store_products (id,data) VALUES (?,?)").bind(data.id,JSON.stringify(data)).run();
+    }
+  }
+}
+function publicProduct(row) {
+  const p = JSON.parse(row.data);
+  return {...p,image:row.image ? `/api/product-image/${encodeURIComponent(row.id)}` : (p.legacyImage || "")};
+}
+async function getProductRows(db, activeOnly=false) {
+  const result = activeOnly
+    ? await db.prepare("SELECT id,data,image FROM store_products ORDER BY created_at DESC").all()
+    : await db.prepare("SELECT id,data,image FROM store_products ORDER BY created_at DESC").all();
+  return result.results.filter(row=>!activeOnly || JSON.parse(row.data).active !== false);
+}
+async function parseProduct(form, previous=null) {
+  const name = String(form.get("name") || "").trim();
+  const category = String(form.get("category") || "").trim();
+  const brand = String(form.get("brand") || "").trim();
+  const price = Number(form.get("price"));
+  const regularPrice = Number(form.get("regularPrice") || 0);
+  let models, colours;
+  try {
+    models = JSON.parse(String(form.get("models") || "[]"));
+    colours = JSON.parse(String(form.get("colours") || "[]"));
+  } catch (_) { throw new Error("Models and colours must be valid lists."); }
+  if (!name || !category || !brand || !models.length || !Number.isFinite(price) || price <= 0 || !Number.isFinite(regularPrice) || regularPrice < 0) throw new Error("Please complete product name, category, brand, models and valid prices.");
+  if (!Array.isArray(models) || !Array.isArray(colours) || models.length > 100 || colours.length > 50) throw new Error("Too many models or colours.");
+  const active = String(form.get("active") ?? (previous?.active ? "true":"false")) === "true";
+  return {
+    id: previous?.id || crypto.randomUUID(),
+    name,category,brand,price,regularPrice,
+    models:models.map(String).map(x=>x.trim()).filter(Boolean),
+    colours:colours.map(String).map(x=>x.trim()).filter(Boolean),
+    tag:String(form.get("tag") || "").trim(),
+    description:String(form.get("description") || "").trim(),
+    active
+  };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-
-    // API: Check database connection
-    if (url.pathname === "/api/health") {
-      try {
-        const result = await env.DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
-        ).all();
-
-        return Response.json({
-          status: "success",
-          database: "connected",
-          tables: result.results
-        });
-      } catch (error) {
-        return Response.json({
-          status: "error",
-          message: error.message
-        }, { status: 500 });
+    try {
+      if (url.pathname === "/api/health") {
+        const result = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all();
+        return json({status:"success",database:"connected",tables:result.results});
       }
-    }
 
-    // Serve website files
-    return env.ASSETS.fetch(request);
+      if (url.pathname.startsWith("/api/")) {
+        await ensureTables(env.DB);
+
+        if (url.pathname === "/api/admin/login" && request.method === "POST") {
+          if (!env.ADMIN_PASSWORD || !env.ADMIN_SESSION_SECRET) return json({error:"Admin password is not configured yet. Set ADMIN_PASSWORD and ADMIN_SESSION_SECRET in Worker secrets."},503);
+          if (!sameOrigin(request)) return json({error:"Request origin rejected."},403);
+          const attempts = await env.DB.prepare("SELECT COUNT(*) AS total FROM store_admin_attempts WHERE attempted_at > ?").bind(Math.floor(Date.now()/1000)-900).first();
+          if (attempts.total >= 12) return json({error:"Too many attempts. Please wait 15 minutes."},429);
+          const body = await request.json();
+          await env.DB.prepare("INSERT INTO store_admin_attempts (attempted_at) VALUES (?)").bind(Math.floor(Date.now()/1000)).run();
+          if (!safeEqual(String(body.password || ""),env.ADMIN_PASSWORD)) return json({error:"Incorrect password."},401);
+          await env.DB.prepare("DELETE FROM store_admin_attempts WHERE attempted_at < ?").bind(Math.floor(Date.now()/1000)-900).run();
+          const expires = String(Math.floor(Date.now()/1000)+SESSION_SECONDS);
+          const token = expires+"."+await sign(expires,env.ADMIN_SESSION_SECRET);
+          return json({ok:true},{headers:{"Set-Cookie":cookie(token,SESSION_SECONDS),"Cache-Control":"no-store"}});
+        }
+
+        if (url.pathname === "/api/admin/session" && request.method === "GET") {
+          return json({authenticated:await validSession(request,env)},{headers:{"Cache-Control":"no-store"}});
+        }
+
+        if (url.pathname === "/api/admin/logout" && request.method === "POST") {
+          return json({ok:true},{headers:{"Set-Cookie":cookie("",0),"Cache-Control":"no-store"}});
+        }
+
+        if (url.pathname === "/api/products" && request.method === "GET") {
+          const rows = await getProductRows(env.DB,true);
+          return json({products:rows.map(publicProduct)},{headers:{"Cache-Control":"no-store"}});
+        }
+
+        if (url.pathname.startsWith("/api/product-image/") && request.method === "GET") {
+          const id = decodeURIComponent(url.pathname.slice("/api/product-image/".length));
+          const row = await env.DB.prepare("SELECT image,image_type FROM store_products WHERE id=?").bind(id).first();
+          if (!row?.image) return new Response("Not found",{status:404});
+          return new Response(row.image,{headers:{"Content-Type":row.image_type || "image/jpeg","Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"}});
+        }
+
+        if (url.pathname === "/api/admin/products" && request.method === "GET") {
+          if (!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          const rows = await getProductRows(env.DB,false);
+          return json({products:rows.map(publicProduct)},{headers:{"Cache-Control":"no-store"}});
+        }
+
+        if (url.pathname === "/api/admin/products" && request.method === "POST") {
+          if (!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          if (!sameOrigin(request)) return json({error:"Request origin rejected."},403);
+          const form = await request.formData();
+          const product = await parseProduct(form);
+          const file = form.get("image");
+          let bytes = null, type = null;
+          if (file && typeof file.arrayBuffer === "function" && file.size) {
+            if (file.size > MAX_IMAGE_BYTES) return json({error:"Image is too large. Please use a compressed image under 1.2 MB."},413);
+            if (!["image/jpeg","image/png","image/webp"].includes(file.type)) return json({error:"Use a JPG, PNG or WebP image."},400);
+            bytes = new Uint8Array(await file.arrayBuffer()); type=file.type;
+          }
+          await env.DB.prepare("INSERT INTO store_products (id,data,image,image_type) VALUES (?,?,?,?)").bind(product.id,JSON.stringify(product),bytes,type).run();
+          return json({ok:true,id:product.id},201);
+        }
+
+        const productRoute = url.pathname.match(/^\/api\/admin\/products\/([^/]+)$/);
+        if (productRoute) {
+          if (!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          if (!sameOrigin(request)) return json({error:"Request origin rejected."},403);
+          const id = decodeURIComponent(productRoute[1]);
+          const row = await env.DB.prepare("SELECT id,data,image,image_type FROM store_products WHERE id=?").bind(id).first();
+          if (!row) return json({error:"Product not found."},404);
+          if (request.method === "DELETE") {
+            await env.DB.prepare("DELETE FROM store_products WHERE id=?").bind(id).run();
+            return json({ok:true});
+          }
+          if (request.method === "PATCH") {
+            const body = await request.json();
+            const product = JSON.parse(row.data);
+            if (typeof body.active === "boolean") product.active = body.active;
+            await env.DB.prepare("UPDATE store_products SET data=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(product),id).run();
+            return json({ok:true});
+          }
+          if (request.method === "PUT") {
+            const form = await request.formData();
+            const previous = JSON.parse(row.data);
+            const product = await parseProduct(form,previous);
+            let bytes = row.image, type = row.image_type;
+            const file = form.get("image");
+            if (file && typeof file.arrayBuffer === "function" && file.size) {
+              if (file.size > MAX_IMAGE_BYTES) return json({error:"Image is too large. Please use a compressed image under 1.2 MB."},413);
+              if (!["image/jpeg","image/png","image/webp"].includes(file.type)) return json({error:"Use a JPG, PNG or WebP image."},400);
+              bytes = new Uint8Array(await file.arrayBuffer()); type=file.type;
+            }
+            await env.DB.prepare("UPDATE store_products SET data=?,image=?,image_type=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(product),bytes,type,id).run();
+            return json({ok:true,id});
+          }
+        }
+        return json({error:"API route not found."},404);
+      }
+
+      return env.ASSETS.fetch(request);
+    } catch (error) {
+      return json({error:error.message || "Unexpected server error."},500);
+    }
   }
 };
