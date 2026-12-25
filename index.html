@@ -399,7 +399,7 @@ aria-label="Close">×</button>
 
 "use strict";
 
-const products = window.SYNDEE_PRODUCTS || [];
+let products = window.SYNDEE_PRODUCTS || [];
 
 const escapeHTML = value =>
 String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -433,7 +433,10 @@ phoneModel.appendChild(option);
 if ([...phoneModel.options].some(option => option.value === current)) phoneModel.value = current;
 }
 refreshPhoneModels();
-window.addEventListener("syndee-products-updated", event => refreshPhoneModels(event.detail || products));
+window.addEventListener("syndee-products-updated", event => {
+  products = event.detail || window.SYNDEE_PRODUCTS || [];
+  refreshPhoneModels(products);
+});
 
 phoneModel.addEventListener("change", () => {
 search.value = phoneModel.value;
