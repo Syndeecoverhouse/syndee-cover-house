@@ -479,9 +479,11 @@ function updateVariantSelection(){
  const model=modelSelect.value;
  const options=availableVariants(selectedFamily).filter(v=>v.model===model);
  const hasColour=!["Screen Protectors","Camera Protectors"].includes(selectedFamily.category);
- const previousColour=colourSelect.value;
- colourSelect.innerHTML=options.map(v=>'<option value="'+escapeHTML(v.colour)+'">'+escapeHTML(v.colour)+'</option>').join("");
- if(options.some(v=>v.colour===previousColour))colourSelect.value=previousColour;
+ if(hasColour&&colourSelect){
+  const previousColour=colourSelect.value;
+  colourSelect.innerHTML=options.map(v=>'<option value="'+escapeHTML(v.colour)+'">'+escapeHTML(v.colour)+'</option>').join("");
+  if(options.some(v=>v.colour===previousColour))colourSelect.value=previousColour;
+ }
  selectedVariant=hasColour?(options.find(v=>v.colour===colourSelect.value)||options[0]||null):(options[0]||null);
  const price=document.getElementById("detailPrice");
  const regular=document.getElementById("detailRegularPrice");
