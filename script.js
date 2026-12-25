@@ -76,8 +76,7 @@ $("checkout").addEventListener("submit",e=>{
  const items=cart.map(x=>{const found=findVariant(x.id);if(!found)return "";const {family:p,variant:v}=found;
  return `• ${p.name}
   Phone model: ${v.model}
-  Colour: ${v.colour}
-  SKU: ${v.sku||"N/A"}
+  ${v.colour?`Colour: ${v.colour}\n  `:""}SKU: ${v.sku||"N/A"}
   Quantity: ${x.qty}
   Price: ${money(v.price)}
   Total: ${money(x.qty*v.price)}`;}).filter(Boolean).join("\n\n");
