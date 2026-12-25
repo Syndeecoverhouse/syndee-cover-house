@@ -49,7 +49,7 @@
           <label class="wide">Product description<textarea id="productDescription" name="description" rows="3" placeholder="Optional product details"></textarea></label>
         </div>
         <div class="variant-heading">
-          <div><h3>Phone models, colours and prices</h3><p class="muted">Each row is one exact phone model + colour combination. Set a different price, stock and photo for each one.</p></div>
+          <div><h3 id="variantHeadingTitle">Phone models, colours and prices</h3><p id="variantHeadingHelp" class="muted">For phone covers, each row is one exact phone model + colour combination. Set a different price, stock and photo for each one.</p></div>
           <button id="addVariantButton" class="secondary" type="button">＋ Add model / colour</button>
         </div>
         <div id="variantRows" class="variant-rows"></div>
@@ -57,7 +57,7 @@
           <div class="variant-row">
             <input type="hidden" data-field="id">
             <label>Phone model<input data-field="model" placeholder="Vivo X300 Pro" required></label>
-            <label>Colour<input data-field="colour" placeholder="Black" required></label>
+            <label data-colour-label>Colour<input data-field="colour" placeholder="Black" required></label>
             <label>Offer price (৳)<input data-field="price" type="number" min="1" step="1" value="850" required></label>
             <label>Regular price (৳)<input data-field="regularPrice" type="number" min="0" step="1" value="1150"></label>
             <label>Stock quantity<input data-field="stock" type="number" min="0" step="1" placeholder="Not set"></label>

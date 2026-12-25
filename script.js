@@ -40,7 +40,7 @@ function renderCart(){
   const found=findVariant(x.id);if(!found)return "";
   const {family:p,variant:v}=found;
   return `<div class="line"><div><b>${esc(p.name)}</b>
-   <small>${esc(v.model)} · ${esc(v.colour)}</small><small>${money(v.price)} each</small>
+   <small>${esc(v.model)}${v.colour?" · "+esc(v.colour):""}</small><small>${money(v.price)} each</small>
    <button data-change="${esc(v.id)}" data-d="-1">−</button> ${x.qty} <button data-change="${esc(v.id)}" data-d="1">+</button>
    <button data-remove="${esc(v.id)}">Remove</button></div><b>${money(v.price*x.qty)}</b></div>`;
  }).join(""):'<div class="empty">Your bag is currently empty.</div>';
@@ -76,8 +76,7 @@ $("checkout").addEventListener("submit",e=>{
  const items=cart.map(x=>{const found=findVariant(x.id);if(!found)return "";const {family:p,variant:v}=found;
  return `• ${p.name}
   Phone model: ${v.model}
-  Colour: ${v.colour}
-  SKU: ${v.sku||"N/A"}
+  ${v.colour?`Colour: ${v.colour}\n  `:""}SKU: ${v.sku||"N/A"}
   Quantity: ${x.qty}
   Price: ${money(v.price)}
   Total: ${money(x.qty*v.price)}`;}).filter(Boolean).join("\n\n");

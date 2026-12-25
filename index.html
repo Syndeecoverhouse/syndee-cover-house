@@ -478,10 +478,13 @@ function updateVariantSelection(){
  const colourSelect=document.getElementById("detailColour");
  const model=modelSelect.value;
  const options=availableVariants(selectedFamily).filter(v=>v.model===model);
- const previousColour=colourSelect.value;
- colourSelect.innerHTML=options.map(v=>'<option value="'+escapeHTML(v.colour)+'">'+escapeHTML(v.colour)+'</option>').join("");
- if(options.some(v=>v.colour===previousColour))colourSelect.value=previousColour;
- selectedVariant=options.find(v=>v.colour===colourSelect.value)||options[0]||null;
+ const hasColour=!["Screen Protectors","Camera Protectors"].includes(selectedFamily.category);
+ if(hasColour&&colourSelect){
+  const previousColour=colourSelect.value;
+  colourSelect.innerHTML=options.map(v=>'<option value="'+escapeHTML(v.colour)+'">'+escapeHTML(v.colour)+'</option>').join("");
+  if(options.some(v=>v.colour===previousColour))colourSelect.value=previousColour;
+ }
+ selectedVariant=hasColour?(options.find(v=>v.colour===colourSelect.value)||options[0]||null):(options[0]||null);
  const price=document.getElementById("detailPrice");
  const regular=document.getElementById("detailRegularPrice");
  const image=document.getElementById("detailImage");
@@ -489,7 +492,7 @@ function updateVariantSelection(){
  if(selectedVariant){
   price.textContent=money(selectedVariant.price);
   regular.textContent=selectedVariant.regularPrice>selectedVariant.price?money(selectedVariant.regularPrice):"";
-  if(selectedVariant.image){image.src=selectedVariant.image;image.alt=selectedFamily.name+" - "+selectedVariant.model+" - "+selectedVariant.colour;}
+  if(selectedVariant.image){image.src=selectedVariant.image;image.alt=selectedFamily.name+" - "+selectedVariant.model+(selectedVariant.colour?" - "+selectedVariant.colour:"");}
   else image.removeAttribute("src");
   add.disabled=false;add.textContent="Add to bag — "+money(selectedVariant.price);
  }else{
@@ -510,17 +513,17 @@ function openDetails(product) {
    <h2 id="detailsName">${escapeHTML(product.name)}</h2>
    <div class="details-prices"><strong id="detailPrice">${first?money(first.price):"Unavailable"}</strong><del id="detailRegularPrice">${first&&first.regularPrice>first.price?money(first.regularPrice):""}</del></div>
    <div class="details-field"><b>Select your phone model</b><select id="detailModel" class="detail-select">${models.map(m=>`<option value="${escapeHTML(m)}">${escapeHTML(m)}</option>`).join("")}</select></div>
-   <div class="details-field"><b>Select colour</b><select id="detailColour" class="detail-select"></select></div>
+   ${["Screen Protectors","Camera Protectors"].includes(product.category)?"":'<div class="details-field" id="detailColourField"><b>Select colour</b><select id="detailColour" class="detail-select"></select></div>'}
    <div class="details-field"><b>Product details</b><p>${escapeHTML(product.description||"")}</p></div>
    <button class="details-add" type="button">Add to bag — ${first?money(first.price):"Unavailable"}</button>
-   <p class="details-note">Price and availability depend on the selected phone model and colour.</p>
+   <p class="details-note">${["Screen Protectors","Camera Protectors"].includes(product.category)?"Price and availability depend on the selected phone model.":"Price and availability depend on the selected phone model and colour."}</p>
   </div>
  </div>`;
  modal.classList.add("visible");document.body.classList.add("details-open");
  const modelSelect=document.getElementById("detailModel");
  const colourSelect=document.getElementById("detailColour");
  modelSelect.addEventListener("change",updateVariantSelection);
- colourSelect.addEventListener("change",updateVariantSelection);
+ if(colourSelect)colourSelect.addEventListener("change",updateVariantSelection);
  updateVariantSelection();
 }
 window.addEventListener("syndee-open-product",event=>{

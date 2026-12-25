@@ -163,24 +163,25 @@ async function readFamilies(db, activeOnly=false) {
   }).filter(f=>!activeOnly || f.active !== false);
 }
 
-function parseVariants(value) {
+function parseVariants(value, category) {
   let variants;
   try { variants = JSON.parse(String(value || "[]")); } catch (_) { throw new Error("Product variants are not valid."); }
   if (!Array.isArray(variants) || !variants.length || variants.length > 500) throw new Error("Add at least one model and colour combination.");
   const seen = new Set();
+  const colourRequired = !["Screen Protectors","Camera Protectors"].includes(category);
   return variants.map((v,i) => {
     const model = String(v.model || "").trim();
     const colour = String(v.colour || "").trim();
     const price = Number(v.price);
     const regularPrice = Number(v.regularPrice || 0);
     const stock = v.stock === "" || v.stock === null || v.stock === undefined ? null : Number(v.stock);
-    if (!model || !colour || !Number.isFinite(price) || price <= 0 || !Number.isFinite(regularPrice) || regularPrice < 0 || (stock !== null && (!Number.isInteger(stock) || stock < 0))) throw new Error("Each variant needs a model, colour, valid prices and a non-negative stock quantity.");
+    if (!model || (colourRequired && !colour) || !Number.isFinite(price) || price <= 0 || !Number.isFinite(regularPrice) || regularPrice < 0 || (stock !== null && (!Number.isInteger(stock) || stock < 0))) throw new Error(colourRequired ? "Each phone cover variant needs a model, colour, valid prices and a non-negative stock quantity." : "Each protector variant needs a phone model, valid prices and a non-negative stock quantity.");
     const key = model.toLowerCase()+"|"+colour.toLowerCase();
     if (seen.has(key)) throw new Error("A model and colour combination is duplicated.");
     seen.add(key);
     return {
       id:String(v.id || crypto.randomUUID()),model,colour,price,regularPrice,
-      sku:String(v.sku || ("SCH-"+slug(model)+"-"+slug(colour)+"-"+Math.random().toString(36).slice(2,7))).toUpperCase(),
+      sku:String(v.sku || ("SCH-"+slug(model)+(colour?"-"+slug(colour):"")+"-"+Math.random().toString(36).slice(2,7))).toUpperCase(),
       stock,active:v.active !== false,
       imageProductId:v.imageProductId || null,legacyImage:v.legacyImage || ""
     };
@@ -198,7 +199,7 @@ async function saveFamily(db, form, existingId=null) {
   const previous=existing ? JSON.parse(existing.data) : {};
   const active=String(form.get("active") ?? (previous.active===false?"false":"true"))==="true";
   const family={id:familyId,name,category,brand,tag:String(form.get("tag")||"").trim(),description:String(form.get("description")||"").trim(),active};
-  const variants=parseVariants(form.get("variants"));
+  const variants=parseVariants(form.get("variants"),category);
   await db.prepare("INSERT INTO store_product_families (id,data,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=CURRENT_TIMESTAMP").bind(familyId,JSON.stringify(family)).run();
   const keep=[];
   for(let i=0;i<variants.length;i++){
