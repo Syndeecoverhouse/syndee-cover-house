@@ -59,9 +59,7 @@ async function ensureTables(db) {
   const count = await db.prepare("SELECT COUNT(*) AS total FROM store_products").first();
   if (!count || count.total === 0) {
     for (const product of LEGACY_PRODUCTS) {
-      const {legacyImage,...data} = product;
-      const asset = await fetch(new URL("/"+legacyImage, "https://assets.invalid"), {headers:{}});
-      // Static assets are fetched by the caller's ASSETS binding during migration below.
+      const data = product;
       await db.prepare("INSERT OR IGNORE INTO store_products (id,data) VALUES (?,?)").bind(data.id,JSON.stringify(data)).run();
     }
   }
