@@ -18,9 +18,11 @@ function render(){
   const image=first?.image||"";
   const models=[...new Set(available.map(v=>v.model))],colours=[...new Set(available.map(v=>v.colour))];
   return `<article class="card" data-family="${esc(p.id)}">
-   <div class="photo">${image?'<img src="'+esc(image)+'" alt="'+esc(p.name)+'">':'<div class="placeholder">S / C</div>'}
+   <div class="photo">
+    <button class="product-photo-link" type="button" data-open="${esc(p.id)}" aria-label="View ${esc(p.name)} and choose phone model and colour">
+     ${image?'<img src="'+esc(image)+'" alt="'+esc(p.name)+'" loading="lazy">':'<div class="placeholder">S / C</div>'}
+    </button>
     <span class="tag">${esc(p.tag||p.category)}</span>
-    <button class="add" type="button" data-add="${esc(p.id)}">Choose model & colour ↗</button>
    </div>
    <h3>${esc(p.name)}</h3>
    <p>${esc(colours.join(", "))}</p>
@@ -46,8 +48,8 @@ function renderCart(){
 function showCart(){document.body.classList.add("cartopen");}
 function hideCart(){document.body.classList.remove("cartopen");}
 $("products").addEventListener("click",e=>{
- const b=e.target.closest("[data-add]");if(!b)return;
- const p=findFamily(b.dataset.add);if(p)window.dispatchEvent(new CustomEvent("syndee-open-product",{detail:p}));
+ const b=e.target.closest("[data-open]");if(!b)return;
+ const p=findFamily(b.dataset.open);if(p)window.dispatchEvent(new CustomEvent("syndee-open-product",{detail:p}));
 });
 window.addEventListener("syndee-add-variant",e=>{
  const {family,variant}=e.detail||{};if(!family||!variant)return;
