@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "calm-silence-34d2",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-25",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "syndee-cover-house-db",
+      "database_id": "365a5d6a-7ca6-43b9-883c-c056a1db20c5"
+    }
+  ]
+}
