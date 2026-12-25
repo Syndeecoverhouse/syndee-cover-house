@@ -1,8 +1,69 @@
-// Replace these sample entries with your real products and prices (BDT).
-// Add photos to images/products/ and set image: "images/products/filename.jpg"
+
 window.SYNDEE_PRODUCTS = [
-{id:"leather-magsafe",name:"Premium Leather MagSafe Cover",category:"Phone Covers",price:580,models:["iPhone 13","iPhone 14","iPhone 15","iPhone 16","iPhone 17"],colours:["Black","Brown","Blue"],image:"",tag:"Featured"},
-{id:"carbon-case",name:"Carbon Fibre Magnetic Cover",category:"Phone Covers",price:650,models:["Samsung S24 Ultra","Samsung S25 Ultra","Vivo X200 Pro"],colours:["Black","Graphite"],image:"",tag:"New"},
-{id:"screen-glass",name:"Borderless Screen Protector",category:"Screen Protectors",price:250,models:["Select phone model"],colours:["Clear"],image:"",tag:"Protection"},
-{id:"metal-camera",name:"Metal Open-Lens Camera Protector",category:"Camera Protectors",price:300,models:["Select phone model"],colours:["Black","Silver"],image:"",tag:"Protection"}
+  {
+    id: "vivo-metal-stand-white",
+    name: "Premium Metal Stand Cover",
+    category: "Phone Covers",
+    price: 850,
+    regularPrice: 1150,
+    models: ["Vivo X100 Series", "Vivo X200 Series", "Vivo X300 Series"],
+    colours: ["White"],
+    image: "images/products/vivo/vivo-x100-x200-x300-premium-metal-stand-white.jpg",
+    tag: "Special Offer"
+  },
+  {
+    id: "vivo-metal-stand-gray",
+    name: "Premium Metal Stand Cover",
+    category: "Phone Covers",
+    price: 850,
+    regularPrice: 1150,
+    models: ["Vivo X100 Series", "Vivo X200 Series", "Vivo X300 Series"],
+    colours: ["Gray"],
+    image: "images/products/vivo/vivo-x100-x200-x300-premium-metal-stand-gray.jpg",
+    tag: "Special Offer"
+  },
+  {
+    id: "vivo-metal-stand-black",
+    name: "Premium Metal Stand Cover",
+    category: "Phone Covers",
+    price: 850,
+    regularPrice: 1150,
+    models: ["Vivo X100 Series", "Vivo X200 Series", "Vivo X300 Series"],
+    colours: ["Black"],
+    image: "images/products/vivo/vivo-x100-x200-x300-premium-metal-stand-black.jpg",
+    tag: "Special Offer"
+  },
+  {
+    id: "vivo-leather-magsafe-black",
+    name: "Premium New Leather Cover with MagSafe Support",
+    category: "Phone Covers",
+    price: 850,
+    regularPrice: 1150,
+    models: ["Vivo X100 Series", "Vivo X200 Series", "Vivo X300 Series"],
+    colours: ["Black"],
+    image: "images/products/vivo/vivo-x100-x200-x300-premium-new-leather-magsafe-black.jpg.jpeg",
+    tag: "Special Offer"
+  },
+  {
+    id: "vivo-leather-magsafe-gray",
+    name: "Premium New Leather Cover with MagSafe Support",
+    category: "Phone Covers",
+    price: 850,
+    regularPrice: 1150,
+    models: ["Vivo X100 Series", "Vivo X200 Series", "Vivo X300 Series"],
+    colours: ["Gray"],
+    image: "images/products/vivo/vivo-x100-x200-x300-premium-new-leather-magsafe-gray.jpg.jpeg",
+    tag: "Special Offer"
+  },
+  {
+    id: "vivo-leather-magsafe-white",
+    name: "Premium New Leather Cover with MagSafe Support",
+    category: "Phone Covers",
+    price: 850,
+    regularPrice: 1150,
+    models: ["Vivo X100 Series", "Vivo X200 Series", "Vivo X300 Series"],
+    colours: ["White"],
+    image: "images/products/vivo/vivo-x100-x200-x300-premium-new-leather-magsafe-white.jpg.jpeg",
+    tag: "Special Offer"
+  }
 ];
