@@ -421,16 +421,19 @@ const phoneModel = document.getElementById("phoneModel");
 if (!shop || !productGrid || !search || !phoneModel) return;
 
 // PHONE FINDER
-const models = [...new Set(
-products.flatMap(product => product.models || [])
-)].sort();
-
-models.forEach(model => {
+function refreshPhoneModels(list = products) {
+const current = phoneModel.value;
+phoneModel.innerHTML = '<option value="">Select your phone series</option>';
+[...new Set(list.flatMap(product => product.models || []))].sort().forEach(model => {
 const option = document.createElement("option");
 option.value = model;
 option.textContent = model;
 phoneModel.appendChild(option);
 });
+if ([...phoneModel.options].some(option => option.value === current)) phoneModel.value = current;
+}
+refreshPhoneModels();
+window.addEventListener("syndee-products-updated", event => refreshPhoneModels(event.detail || products));
 
 phoneModel.addEventListener("change", () => {
 search.value = phoneModel.value;
