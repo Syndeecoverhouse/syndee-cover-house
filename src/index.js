@@ -93,6 +93,7 @@ async function ensureTables(db) {
   if (!migrated) {
     const rows = await db.prepare("SELECT id,data FROM store_products ORDER BY created_at ASC").all();
     const families = new Map();
+    const variants = [];
     for (const row of rows.results) {
       const old = JSON.parse(row.data);
       const familyId = "family-" + slug(old.name + "-" + old.brand);
@@ -103,24 +104,31 @@ async function ensureTables(db) {
           active:old.active !== false,models:[...PROVISIONAL_VIVO_MODELS]
         });
       }
-      const family = families.get(familyId);
       const colour = (old.colours || ["Standard"])[0];
       for (const model of PROVISIONAL_VIVO_MODELS) {
         const variantId = slug(row.id + "-" + model);
-        const variant = {
-          id:variantId,model,colour,
+        variants.push({
+          id:variantId,familyId,model,colour,
           price:Number(old.price || 0),regularPrice:Number(old.regularPrice || 0),
           sku:("SCH-" + slug(old.name) + "-" + slug(model) + "-" + slug(colour)).toUpperCase(),
           stock:null,active:old.active !== false,
           imageProductId:row.id,legacyImage:old.legacyImage || ""
-        };
-        await db.prepare("INSERT OR IGNORE INTO store_product_variants (id,family_id,data) VALUES (?,?,?)")
-          .bind(variantId,familyId,JSON.stringify(variant)).run();
+        });
       }
     }
+    // Insert parent families before variants to satisfy the foreign key.
     for (const family of families.values()) {
       await db.prepare("INSERT OR IGNORE INTO store_product_families (id,data) VALUES (?,?)")
         .bind(family.id,JSON.stringify(family)).run();
+    }
+    for (const variant of variants) {
+      await db.prepare("INSERT OR IGNORE INTO store_product_variants (id,family_id,data) VALUES (?,?,?)")
+        .bind(variant.id,variant.familyId,JSON.stringify({
+          id:variant.id,model:variant.model,colour:variant.colour,
+          price:variant.price,regularPrice:variant.regularPrice,sku:variant.sku,
+          stock:variant.stock,active:variant.active,
+          imageProductId:variant.imageProductId,legacyImage:variant.legacyImage
+        })).run();
     }
     await db.prepare("INSERT OR IGNORE INTO store_catalogue_migrations (version) VALUES (?)")
       .bind("product-families-v1").run();
