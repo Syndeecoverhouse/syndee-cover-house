@@ -17,10 +17,22 @@ async function checkSession(){try{const d=await api("/api/admin/session");if(d.a
 $("loginForm").addEventListener("submit",async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$("loginMessage").textContent="Signing in…";try{await api("/api/admin/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("loginPassword").value})});$("loginPassword").value="";$("loginMessage").textContent="";showDashboard();}catch(err){$("loginMessage").textContent=err.message;}finally{b.disabled=false;}});
 $("logoutButton").addEventListener("click",async()=>{try{await api("/api/admin/logout",{method:"POST"});}catch(_){}showLogin();});
 
+function needsColour(){return !["Screen Protectors","Camera Protectors"].includes($("productCategory").value);}
+function updateVariantCategoryUI(){
+ const colourRequired=needsColour();
+ $("variantHeadingTitle").textContent=colourRequired?"Phone models, colours and prices":"Phone models and prices";
+ $("variantHeadingHelp").textContent=colourRequired?"Each row is one exact phone model + colour combination. Set a different price, stock and photo for each one.":"Add one row for each compatible phone model. Colour is not needed for screen or camera protectors.";
+ $("addVariantButton").textContent=colourRequired?"＋ Add model / colour":"＋ Add phone model";
+ [...$("variantRows").children].forEach(row=>{
+  const label=row.querySelector("[data-colour-label]"),input=row.querySelector('[data-field="colour"]');
+  label.classList.toggle("hidden",!colourRequired);input.required=colourRequired;
+  if(!colourRequired)input.value="";
+ });
+}
 function resetEditor(){
  editingId=null;productForm.reset();$("productId").value="";$("productActive").checked=true;
  $("editorTitle").textContent="Add a product family";$("saveButton").textContent="Save product family";$("formMessage").textContent="";
- $("variantRows").innerHTML="";addVariantRow();
+ $("variantRows").innerHTML="";addVariantRow();updateVariantCategoryUI();
 }
 function addVariantRow(v={}){
  const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);
@@ -38,6 +50,7 @@ function addVariantRow(v={}){
   catch(err){$("formMessage").textContent=err.message;file.value="";}
  });
  $("variantRows").appendChild(row);
+ updateVariantCategoryUI();
 }
 function openEditor(p=null){
  resetEditor();editingId=p?.id||null;
@@ -50,6 +63,7 @@ function openEditor(p=null){
  }
  $("editor").classList.remove("hidden");$("editor").scrollIntoView({behavior:"smooth",block:"start"});
 }
+$("productCategory").addEventListener("change",updateVariantCategoryUI);
 $("newProductButton").addEventListener("click",()=>openEditor());
 $("addVariantButton").addEventListener("click",()=>addVariantRow());
 $("cancelEdit").addEventListener("click",()=>$("editor").classList.add("hidden"));
@@ -76,10 +90,12 @@ productForm.addEventListener("submit",async e=>{
   for(let i=0;i<rows.length;i++){
    const row=rows[i],get=field=>row.querySelector('[data-field="'+field+'"]');
    const stock=get("stock").value;
-   const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour:get("colour").value.trim(),
+   const colour=needsColour()?get("colour").value.trim():"";
+   const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour,
     price:get("price").value,regularPrice:get("regularPrice").value,stock:stock===""?null:Number(stock),
     sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||""};
-   if(!variant.model||!variant.colour)throw new Error("Every variant needs a phone model and colour.");
+   if(!variant.model)throw new Error("Every variant needs an exact phone model.");
+   if(needsColour()&&!variant.colour)throw new Error("Every phone cover variant needs a colour.");
    variants.push(variant);
    const file=get("image")._compressedFile||get("image").files[0];
    if(file)form.set("variantImage_"+i,file,file.name);
@@ -111,7 +127,7 @@ function renderProducts(){
   const thumb=(p.variants||[]).find(v=>v.image)?.image;
   return `<article class="product-row">${thumb?'<img class="product-thumb" src="'+esc(thumb)+'" alt="">':'<div class="product-thumb"></div>'}
    <div><div class="product-name">${esc(p.name)} <span class="status ${p.active===false?"off":""}">${p.active===false?"Hidden":"Visible"}</span></div>
-   <div class="product-meta">${esc(p.brand)} · ${esc(p.category)}<br>${models.length} phone models · ${count} model/colour combinations<br>From ${money(min)} · Stock entered for ${stock}/${count} combinations</div></div>
+   <div class="product-meta">${esc(p.brand)} · ${esc(p.category)}<br>${models.length} phone models · ${count} ${["Screen Protectors","Camera Protectors"].includes(p.category)?"model variants":"model/colour combinations"}<br>From ${money(min)} · Stock entered for ${stock}/${count} combinations</div></div>
    <div class="product-actions"><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" data-toggle="${esc(p.id)}">${p.active===false?"Show":"Hide"}</button><button type="button" data-delete="${esc(p.id)}">Delete</button></div></article>`;
  }).join("");
 }
