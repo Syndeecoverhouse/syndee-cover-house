@@ -1,6 +1,6 @@
 
 const WA = "8801581607240";
-const products = window.SYNDEE_PRODUCTS || [];
+let products = window.SYNDEE_PRODUCTS || [];
 
 let cart = [];
 let category = "All";
@@ -199,4 +199,18 @@ Please confirm availability and delivery charge.`;
 
 $("year").textContent = new Date().getFullYear();
 
-render();
+async function loadStoreProducts() {
+  try {
+    const response = await fetch("/api/products", {cache:"no-store"});
+    if (!response.ok) throw new Error("Could not load the latest product catalogue.");
+    const data = await response.json();
+    products = Array.isArray(data.products) ? data.products : [];
+    window.SYNDEE_PRODUCTS = products;
+    window.dispatchEvent(new CustomEvent("syndee-products-updated", {detail:products}));
+  } catch (error) {
+    console.error("Syndee product catalogue:", error);
+  }
+  render();
+}
+
+loadStoreProducts();
