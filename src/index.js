@@ -313,7 +313,7 @@ export default {
           const id=await saveFamily(env.DB,form);
           return json({ok:true,id},201);
         }
-        const familyRoute=url.pathname.match(/^\\/api\\/admin\\/products\\/([^/]+)$/);
+        const familyRoute=url.pathname.match(/^\/api\/admin\/products\/([^/]+)$/);
         if(familyRoute) {
           if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
           if(!sameOrigin(request)) return json({error:"Request origin rejected."},403);
