@@ -7,6 +7,7 @@ const dashboard = $("dashboard");
 const productForm = $("productForm");
 let products = [];
 let editingId = null;
+let currentFilter = "all";
 
 const money = value => "৳" + Number(value || 0).toLocaleString("en-BD");
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -199,9 +200,14 @@ async function loadProducts() {
 
 function renderProducts() {
   const query = $("productSearch").value.trim().toLowerCase();
-  const visible = products.filter(p => [p.name,p.brand,p.category,...(p.models||[]),...(p.colours||[])].join(" ").toLowerCase().includes(query));
+  const filtered = products.filter(p => {
+    if (currentFilter === "visible" && !p.active) return false;
+    if (currentFilter === "hidden" && p.active) return false;
+    return true;
+  });
+  const visible = filtered.filter(p => [p.name,p.brand,p.category,...(p.models||[]),...(p.colours||[])].join(" ").toLowerCase().includes(query));
   if (!visible.length) {
-    $("productList").innerHTML = '<p class="muted">No products found.</p>';
+    $("productList").innerHTML = '<p class="muted">No products found in this view.</p>';
     return;
   }
   $("productList").innerHTML = visible.map(p => `
@@ -219,6 +225,18 @@ function renderProducts() {
     </article>
   `).join("");
 }
+
+document.querySelector(".stats").addEventListener("click", event => {
+  const button = event.target.closest("[data-filter]");
+  if (!button) return;
+  currentFilter = button.dataset.filter;
+  document.querySelectorAll(".stat[data-filter]").forEach(stat => {
+    const selected = stat.dataset.filter === currentFilter;
+    stat.classList.toggle("active", selected);
+    stat.setAttribute("aria-pressed", selected ? "true" : "false");
+  });
+  renderProducts();
+});
 
 $("productSearch").addEventListener("input",renderProducts);
 
