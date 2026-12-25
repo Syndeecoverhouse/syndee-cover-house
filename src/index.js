@@ -209,12 +209,16 @@ async function saveFamily(db, form, existingId=null) {
     if(file && typeof file.arrayBuffer==="function" && file.size){
       if(file.size>MAX_IMAGE_BYTES) throw new Error("Variant image is too large. Please use an image under 1.2 MB.");
       if(!["image/jpeg","image/png","image/webp"].includes(file.type)) throw new Error("Use JPG, PNG or WebP images.");
-      bytes=new Uint8Array(await file.arrayBuffer()); type=file.type;
+      bytes=await file.arrayBuffer(); type=file.type;
     }
     const old=await db.prepare("SELECT image,image_type FROM store_product_variants WHERE id=?").bind(v.id).first();
     if(!bytes && old?.image){bytes=old.image;type=old.image_type;}
     await db.prepare("INSERT INTO store_product_variants (id,family_id,data,image,image_type,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET family_id=excluded.family_id,data=excluded.data,image=COALESCE(excluded.image,store_product_variants.image),image_type=COALESCE(excluded.image_type,store_product_variants.image_type),updated_at=CURRENT_TIMESTAMP")
       .bind(v.id,familyId,JSON.stringify(v),bytes,type).run();
+    if(bytes){
+      const saved=await db.prepare("SELECT length(image) AS image_bytes FROM store_product_variants WHERE id=?").bind(v.id).first();
+      if(!saved || Number(saved.image_bytes)!==bytes.byteLength) throw new Error("The product details were received, but the photo could not be confirmed in storage. Please try a smaller JPG image.");
+    }
     keep.push(v.id);
   }
   const all=await db.prepare("SELECT id FROM store_product_variants WHERE family_id=?").bind(familyId).all();
