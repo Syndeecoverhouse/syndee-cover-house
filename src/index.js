@@ -85,8 +85,8 @@ async function parseProduct(form, previous=null) {
     models = JSON.parse(String(form.get("models") || "[]"));
     colours = JSON.parse(String(form.get("colours") || "[]"));
   } catch (_) { throw new Error("Models and colours must be valid lists."); }
+  if (!Array.isArray(models) || !Array.isArray(colours) || models.length > 100 || colours.length > 50) throw new Error("Models and colours must be valid lists.");
   if (!name || !category || !brand || !models.length || !Number.isFinite(price) || price <= 0 || !Number.isFinite(regularPrice) || regularPrice < 0) throw new Error("Please complete product name, category, brand, models and valid prices.");
-  if (!Array.isArray(models) || !Array.isArray(colours) || models.length > 100 || colours.length > 50) throw new Error("Too many models or colours.");
   const active = String(form.get("active") ?? (previous?.active ? "true":"false")) === "true";
   return {
     id: previous?.id || crypto.randomUUID(),
@@ -148,7 +148,7 @@ export default {
         if (url.pathname === "/api/admin/products" && request.method === "GET") {
           if (!await validSession(request,env)) return json({error:"Please sign in again."},401);
           const rows = await getProductRows(env.DB,false);
-          return json({products:rows.map(publicProduct)},{headers:{"Cache-Control":"no-store"}});
+          return json({products:rows.map(publicProduct)},200,{"Cache-Control":"no-store"});
         }
 
         if (url.pathname === "/api/admin/products" && request.method === "POST") {
