@@ -23,7 +23,7 @@ function resetEditor(){
  $("variantRows").innerHTML="";addVariantRow();
 }
 function addVariantRow(v={}){
- const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);
+ const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);\n row.dataset.imageProductId=v.imageProductId||"";row.dataset.legacyImage=v.legacyImage||"";
  const set=(field,value)=>{const el=row.querySelector('[data-field="'+field+'"]');if(el&&value!==undefined&&value!==null)el.value=value;};
  set("id",v.id||"");set("model",v.model||"");set("colour",v.colour||"");set("price",v.price??850);set("regularPrice",v.regularPrice??1150);set("stock",v.stock);set("sku",v.sku||"");
  const active=row.querySelector('[data-field="active"]');active.checked=v.active!==false;
@@ -77,7 +77,7 @@ productForm.addEventListener("submit",async e=>{
    const stock=get("stock").value;
    const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour:get("colour").value.trim(),
     price:get("price").value,regularPrice:get("regularPrice").value,stock:stock===""?null:Number(stock),
-    sku:get("sku").value.trim(),active:get("active").checked};
+    sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||""};
    if(!variant.model||!variant.colour)throw new Error("Every variant needs a phone model and colour.");
    variants.push(variant);
    const file=get("image")._compressedFile||get("image").files[0];
