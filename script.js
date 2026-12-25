@@ -40,7 +40,7 @@ function renderCart(){
   const found=findVariant(x.id);if(!found)return "";
   const {family:p,variant:v}=found;
   return `<div class="line"><div><b>${esc(p.name)}</b>
-   <small>${esc(v.model)} · ${esc(v.colour)}</small><small>${money(v.price)} each</small>
+   <small>${esc(v.model)}${v.colour?" · "+esc(v.colour):""}</small><small>${money(v.price)} each</small>
    <button data-change="${esc(v.id)}" data-d="-1">−</button> ${x.qty} <button data-change="${esc(v.id)}" data-d="1">+</button>
    <button data-remove="${esc(v.id)}">Remove</button></div><b>${money(v.price*x.qty)}</b></div>`;
  }).join(""):'<div class="empty">Your bag is currently empty.</div>';
