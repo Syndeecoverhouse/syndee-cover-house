@@ -51,7 +51,12 @@ $("products").addEventListener("click",e=>{
 });
 window.addEventListener("syndee-add-variant",e=>{
  const {family,variant}=e.detail||{};if(!family||!variant)return;
- const found=cart.find(x=>x.id===variant.id);if(found)found.qty++;else cart.push({id:variant.id,qty:1});
+ const found=cart.find(x=>x.id===variant.id),nextQty=(found?.qty||0)+1;
+ if(variant.stock!==null&&variant.stock!==undefined&&nextQty>Number(variant.stock)){
+  $("toast").textContent="Sorry, only "+Number(variant.stock)+" available."; $("toast").classList.add("show");
+  setTimeout(()=>$("toast").classList.remove("show"),1800);return;
+ }
+ if(found)found.qty++;else cart.push({id:variant.id,qty:1});
  renderCart();$("toast").textContent="Added to your bag";$("toast").classList.add("show");
  setTimeout(()=>$("toast").classList.remove("show"),1400);
 });
@@ -60,7 +65,7 @@ $("search").addEventListener("input",render);
 $("openCart").onclick=showCart;$("closeCart").onclick=hideCart;$("shade").onclick=hideCart;
 $("cartItems").addEventListener("click",e=>{
  const b=e.target.closest("[data-change]"),r=e.target.closest("[data-remove]");
- if(b){const x=cart.find(x=>x.id===b.dataset.change);if(x){x.qty+=Number(b.dataset.d);if(x.qty<1)cart=cart.filter(y=>y!==x);}}
+ if(b){const x=cart.find(x=>x.id===b.dataset.change);if(x){const found=findVariant(x.id),next=x.qty+Number(b.dataset.d);if(next<1)cart=cart.filter(y=>y!==x);else if(found&&found.variant.stock!==null&&found.variant.stock!==undefined&&next>Number(found.variant.stock)){ $("toast").textContent="Only "+Number(found.variant.stock)+" available."; $("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),1800);}else x.qty=next;}}
  if(r)cart=cart.filter(x=>x.id!==r.dataset.remove);
  renderCart();
 });
