@@ -132,6 +132,9 @@
   display: block;
   margin-bottom: 10px;
 }
+
+.detail-select{display:block;width:100%;padding:13px;border:1px solid #e9e6e1;background:#fff;font:12px Arial,sans-serif;margin-top:8px}
+.details-add:disabled{opacity:.45;cursor:not-allowed}
 .details-field ul {
   padding-left: 18px;
   line-height: 2;
@@ -257,12 +260,12 @@ Thoughtfully selected phone covers and screen protection for the devices you lov
 <div>
 <p class="eyebrow">FIND COMPATIBLE ACCESSORIES</p>
 <h2>Find products for your phone</h2>
-<p>Choose your phone series to discover compatible products.</p>
+<p>Choose your exact phone model to discover compatible products.</p>
 </div>
 
 <div class="finder-controls">
 <select id="phoneModel">
-<option value="">Select your phone series</option>
+<option value="">Select your phone model</option>
 </select>
 <button id="clearPhoneModel" type="button">Clear</button>
 </div>
@@ -466,108 +469,68 @@ modal.classList.remove("visible");
 document.body.classList.remove("details-open");
 }
 
+let selectedFamily=null;
+let selectedVariant=null;
+function availableVariants(product){return (product.variants||[]).filter(v=>v.active!==false&&(v.stock===null||v.stock===undefined||Number(v.stock)>0));}
+function updateVariantSelection(){
+ if(!selectedFamily)return;
+ const modelSelect=document.getElementById("detailModel");
+ const colourSelect=document.getElementById("detailColour");
+ const model=modelSelect.value;
+ const options=availableVariants(selectedFamily).filter(v=>v.model===model);
+ const previousColour=colourSelect.value;
+ colourSelect.innerHTML=options.map(v=>'<option value="'+escapeHTML(v.colour)+'">'+escapeHTML(v.colour)+'</option>').join("");
+ if(options.some(v=>v.colour===previousColour))colourSelect.value=previousColour;
+ selectedVariant=options.find(v=>v.colour===colourSelect.value)||options[0]||null;
+ const price=document.getElementById("detailPrice");
+ const regular=document.getElementById("detailRegularPrice");
+ const image=document.getElementById("detailImage");
+ const add=document.querySelector(".details-add");
+ if(selectedVariant){
+  price.textContent=money(selectedVariant.price);
+  regular.textContent=selectedVariant.regularPrice>selectedVariant.price?money(selectedVariant.regularPrice):"";
+  if(selectedVariant.image){image.src=selectedVariant.image;image.alt=selectedFamily.name+" - "+selectedVariant.model+" - "+selectedVariant.colour;}
+  else image.removeAttribute("src");
+  add.disabled=false;add.textContent="Add to bag — "+money(selectedVariant.price);
+ }else{
+  price.textContent="Unavailable";regular.textContent="";image.removeAttribute("src");
+  add.disabled=true;add.textContent="Currently unavailable";
+ }
+}
 function openDetails(product) {
-
-detailsContent.innerHTML = `
-<div class="details-layout">
-
-<div class="details-image">
-${product.image
-? `<img src="${escapeHTML(product.image)}"
-alt="${escapeHTML(product.name)}">`
-: '<div class="placeholder">S / C</div>'
+ selectedFamily=product;
+ const options=availableVariants(product);
+ const models=[...new Set(options.map(v=>v.model))];
+ const first=options[0];
+ detailsContent.innerHTML=`
+ <div class="details-layout">
+  <div class="details-image">${first?.image?`<img id="detailImage" src="${escapeHTML(first.image)}" alt="${escapeHTML(product.name)}">`:'<img id="detailImage" alt="">'} </div>
+  <div class="details-info">
+   <p class="eyebrow">${escapeHTML(product.category)}</p>
+   <h2 id="detailsName">${escapeHTML(product.name)}</h2>
+   <div class="details-prices"><strong id="detailPrice">${first?money(first.price):"Unavailable"}</strong><del id="detailRegularPrice">${first&&first.regularPrice>first.price?money(first.regularPrice):""}</del></div>
+   <div class="details-field"><b>Select your phone model</b><select id="detailModel" class="detail-select">${models.map(m=>`<option value="${escapeHTML(m)}">${escapeHTML(m)}</option>`).join("")}</select></div>
+   <div class="details-field"><b>Select colour</b><select id="detailColour" class="detail-select"></select></div>
+   <div class="details-field"><b>Product details</b><p>${escapeHTML(product.description||"")}</p></div>
+   <button class="details-add" type="button">Add to bag — ${first?money(first.price):"Unavailable"}</button>
+   <p class="details-note">Price and availability depend on the selected phone model and colour.</p>
+  </div>
+ </div>`;
+ modal.classList.add("visible");document.body.classList.add("details-open");
+ const modelSelect=document.getElementById("detailModel");
+ const colourSelect=document.getElementById("detailColour");
+ modelSelect.addEventListener("change",updateVariantSelection);
+ colourSelect.addEventListener("change",updateVariantSelection);
+ updateVariantSelection();
 }
-</div>
-
-<div class="details-info">
-
-<p class="eyebrow">${escapeHTML(product.category)}</p>
-
-<h2 id="detailsName">${escapeHTML(product.name)}</h2>
-
-<div class="details-prices">
-<strong>${money(product.price)}</strong>
-${product.regularPrice
-? `<del>${money(product.regularPrice)}</del>`
-: ""}
-</div>
-
-<div class="details-field">
-<b>Available colour</b>
-<div class="details-colours">
-${(product.colours || []).map(colour =>
-`<span>${escapeHTML(colour)}</span>`
-).join("") || "Contact us for availability"}
-</div>
-</div>
-
-<div class="details-field">
-<b>Compatible phone series</b>
-<ul>
-${(product.models || []).map(model =>
-`<li>${escapeHTML(model)}</li>`
-).join("")}
-</ul>
-</div>
-
-<button class="details-add" type="button">
-Add to bag — ${money(product.price)}
-</button>
-
-<p class="details-note">
-Delivery charge will be confirmed by our team.
-</p>
-
-</div>
-</div>
-`;
-
-modal.dataset.productId = product.id;
-modal.classList.add("visible");
-document.body.classList.add("details-open");
-}
-
-// CLICK PRODUCT CARD TO OPEN DETAILS
-productGrid.addEventListener("click", event => {
-
-if (event.target.closest("[data-add]")) return;
-
-const card = event.target.closest(".card");
-if (!card) return;
-
-const addButton = card.querySelector("[data-add]");
-if (!addButton) return;
-
-const product = products.find(
-item => item.id === addButton.dataset.add
-);
-
-if (product) openDetails(product);
-
+window.addEventListener("syndee-open-product",event=>{
+ if(event.detail)openDetails(event.detail);
 });
-
-// ADD TO BAG FROM PRODUCT DETAILS
-detailsContent.addEventListener("click", event => {
-
-if (!event.target.closest(".details-add")) return;
-
-const product = products.find(
-item => item.id === modal.dataset.productId
-);
-
-if (!product) return;
-
-const originalButton = productGrid.querySelector(
-`[data-add="${CSS.escape(product.id)}"]`
-);
-
-if (originalButton) {
-originalButton.click();
-closeDetails();
-}
-
+detailsContent.addEventListener("click",event=>{
+ if(!event.target.closest(".details-add")||!selectedFamily||!selectedVariant)return;
+ window.dispatchEvent(new CustomEvent("syndee-add-variant",{detail:{family:selectedFamily,variant:selectedVariant}}));
+ closeDetails();
 });
-
 document.getElementById("closeProductDetails")
 .addEventListener("click", closeDetails);
 

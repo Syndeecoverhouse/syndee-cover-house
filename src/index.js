@@ -11,6 +11,7 @@ const LEGACY_PRODUCTS = [
   {id:"vivo-leather-magsafe-white",name:"Premium New Leather Cover with MagSafe Support",category:"Phone Covers",brand:"Vivo",price:850,regularPrice:1150,models:["Vivo X100 Series","Vivo X200 Series","Vivo X300 Series"],colours:["White"],tag:"Special Offer",description:"",active:true,legacyImage:"images/products/vivo/vivo-x100-x200-x300-premium-new-leather-magsafe-white.jpg.jpeg"}
 ];
 
+const PROVISIONAL_VIVO_MODELS = ["Vivo X300 Pro","Vivo X300","Vivo X200 Pro","Vivo X200","Vivo X100 Pro","Vivo X100"];
 const json = (data, status=200, headers={}) => Response.json(data,{status,headers});
 const safeEqual = (a,b) => {
   const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
@@ -19,6 +20,7 @@ const safeEqual = (a,b) => {
   for (let i=0;i<x.length;i++) diff |= x[i] ^ y[i];
   return diff === 0;
 };
+const slug = value => String(value).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 
 async function sign(value, secret) {
   const key = await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
@@ -43,6 +45,7 @@ function sameOrigin(request) {
   if (!origin) return true;
   try { return new URL(origin).host === new URL(request.url).host; } catch (_) { return false; }
 }
+
 async function ensureTables(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS store_products (
     id TEXT PRIMARY KEY,
@@ -56,22 +59,174 @@ async function ensureTables(db) {
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     attempted_at INTEGER NOT NULL
   )`).run();
+
+  // New normalized catalogue tables. The old store_products table is retained
+  // untouched as the source of truth until the storefront/admin upgrade is complete.
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_product_families (
+    id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_product_variants (
+    id TEXT PRIMARY KEY,
+    family_id TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (family_id) REFERENCES store_product_families(id)
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_store_variants_family ON store_product_variants(family_id)").run();
+  try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN image BLOB").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN image_type TEXT").run(); } catch (_) {}
+
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_catalogue_migrations (
+    version TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+
   const count = await db.prepare("SELECT COUNT(*) AS total FROM store_products").first();
   if (!count || count.total === 0) {
     for (const product of LEGACY_PRODUCTS) {
-      const data = product;
-      await db.prepare("INSERT OR IGNORE INTO store_products (id,data) VALUES (?,?)").bind(data.id,JSON.stringify(data)).run();
+      await db.prepare("INSERT OR IGNORE INTO store_products (id,data) VALUES (?,?)").bind(product.id,JSON.stringify(product)).run();
     }
   }
+
+  const migrated = await db.prepare("SELECT version FROM store_catalogue_migrations WHERE version=?").bind("product-families-v1").first();
+  if (!migrated) {
+    const rows = await db.prepare("SELECT id,data FROM store_products ORDER BY created_at ASC").all();
+    const families = new Map();
+    const variants = [];
+    for (const row of rows.results) {
+      const old = JSON.parse(row.data);
+      const familyId = "family-" + slug(old.name + "-" + old.brand);
+      if (!families.has(familyId)) {
+        families.set(familyId,{
+          id:familyId,name:old.name,category:old.category,brand:old.brand,
+          tag:old.tag || "",description:old.description || "",
+          active:old.active !== false,models:[...PROVISIONAL_VIVO_MODELS]
+        });
+      }
+      const colour = (old.colours || ["Standard"])[0];
+      for (const model of PROVISIONAL_VIVO_MODELS) {
+        const variantId = slug(row.id + "-" + model);
+        variants.push({
+          id:variantId,familyId,model,colour,
+          price:Number(old.price || 0),regularPrice:Number(old.regularPrice || 0),
+          sku:("SCH-" + slug(old.name) + "-" + slug(model) + "-" + slug(colour)).toUpperCase(),
+          stock:null,active:old.active !== false,
+          imageProductId:row.id,legacyImage:old.legacyImage || ""
+        });
+      }
+    }
+    // Insert parent families before variants to satisfy the foreign key.
+    for (const family of families.values()) {
+      await db.prepare("INSERT OR IGNORE INTO store_product_families (id,data) VALUES (?,?)")
+        .bind(family.id,JSON.stringify(family)).run();
+    }
+    for (const variant of variants) {
+      await db.prepare("INSERT OR IGNORE INTO store_product_variants (id,family_id,data) VALUES (?,?,?)")
+        .bind(variant.id,variant.familyId,JSON.stringify({
+          id:variant.id,model:variant.model,colour:variant.colour,
+          price:variant.price,regularPrice:variant.regularPrice,sku:variant.sku,
+          stock:variant.stock,active:variant.active,
+          imageProductId:variant.imageProductId,legacyImage:variant.legacyImage
+        })).run();
+    }
+    await db.prepare("INSERT OR IGNORE INTO store_catalogue_migrations (version) VALUES (?)")
+      .bind("product-families-v1").run();
+  }
 }
+
+
+async function readFamilies(db, activeOnly=false) {
+  const [familyRows,variantRows,legacyImageRows] = await Promise.all([
+    db.prepare("SELECT id,data FROM store_product_families ORDER BY created_at DESC").all(),
+    db.prepare("SELECT id,family_id,data,image FROM store_product_variants ORDER BY created_at ASC").all(),
+    db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all()
+  ]);
+  const legacyImageIds = new Set(legacyImageRows.results.map(row=>row.id));
+  const byFamily = new Map();
+  for (const row of variantRows.results) {
+    const v = JSON.parse(row.data);
+    v.image = v.legacyImage ? v.legacyImage : "";
+    if (row.image) v.image = "/api/variant-image/" + encodeURIComponent(row.id);
+    else if (v.imageProductId && legacyImageIds.has(v.imageProductId)) v.image = "/api/product-image/" + encodeURIComponent(v.imageProductId);
+    if (!byFamily.has(row.family_id)) byFamily.set(row.family_id,[]);
+    byFamily.get(row.family_id).push(v);
+  }
+  return familyRows.results.map(row => {
+    const family = JSON.parse(row.data);
+    const variants = byFamily.get(row.id) || [];
+    const models = [...new Set(variants.map(v=>v.model))];
+    return {...family,models,variants};
+  }).filter(f=>!activeOnly || f.active !== false);
+}
+
+function parseVariants(value) {
+  let variants;
+  try { variants = JSON.parse(String(value || "[]")); } catch (_) { throw new Error("Product variants are not valid."); }
+  if (!Array.isArray(variants) || !variants.length || variants.length > 500) throw new Error("Add at least one model and colour combination.");
+  const seen = new Set();
+  return variants.map((v,i) => {
+    const model = String(v.model || "").trim();
+    const colour = String(v.colour || "").trim();
+    const price = Number(v.price);
+    const regularPrice = Number(v.regularPrice || 0);
+    const stock = v.stock === "" || v.stock === null || v.stock === undefined ? null : Number(v.stock);
+    if (!model || !colour || !Number.isFinite(price) || price <= 0 || !Number.isFinite(regularPrice) || regularPrice < 0 || (stock !== null && (!Number.isInteger(stock) || stock < 0))) throw new Error("Each variant needs a model, colour, valid prices and a non-negative stock quantity.");
+    const key = model.toLowerCase()+"|"+colour.toLowerCase();
+    if (seen.has(key)) throw new Error("A model and colour combination is duplicated.");
+    seen.add(key);
+    return {
+      id:String(v.id || crypto.randomUUID()),model,colour,price,regularPrice,
+      sku:String(v.sku || ("SCH-"+slug(model)+"-"+slug(colour)+"-"+Math.random().toString(36).slice(2,7))).toUpperCase(),
+      stock,active:v.active !== false,
+      imageProductId:v.imageProductId || null,legacyImage:v.legacyImage || ""
+    };
+  });
+}
+
+async function saveFamily(db, form, existingId=null) {
+  const name=String(form.get("name")||"").trim();
+  const category=String(form.get("category")||"").trim();
+  const brand=String(form.get("brand")||"").trim();
+  if(!name||!category||!brand) throw new Error("Product name, category and brand are required.");
+  const familyId=existingId || "family-"+crypto.randomUUID();
+  const existing=existingId ? await db.prepare("SELECT data FROM store_product_families WHERE id=?").bind(existingId).first() : null;
+  if(existingId && !existing) throw new Error("Product family not found.");
+  const previous=existing ? JSON.parse(existing.data) : {};
+  const active=String(form.get("active") ?? (previous.active===false?"false":"true"))==="true";
+  const family={id:familyId,name,category,brand,tag:String(form.get("tag")||"").trim(),description:String(form.get("description")||"").trim(),active};
+  const variants=parseVariants(form.get("variants"));
+  await db.prepare("INSERT INTO store_product_families (id,data,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=CURRENT_TIMESTAMP").bind(familyId,JSON.stringify(family)).run();
+  const keep=[];
+  for(let i=0;i<variants.length;i++){
+    const v=variants[i];
+    const file=form.get("variantImage_"+i);
+    let bytes=null,type=null;
+    if(file && typeof file.arrayBuffer==="function" && file.size){
+      if(file.size>MAX_IMAGE_BYTES) throw new Error("Variant image is too large. Please use an image under 1.2 MB.");
+      if(!["image/jpeg","image/png","image/webp"].includes(file.type)) throw new Error("Use JPG, PNG or WebP images.");
+      bytes=new Uint8Array(await file.arrayBuffer()); type=file.type;
+    }
+    const old=await db.prepare("SELECT image,image_type FROM store_product_variants WHERE id=?").bind(v.id).first();
+    if(!bytes && old?.image){bytes=old.image;type=old.image_type;}
+    await db.prepare("INSERT INTO store_product_variants (id,family_id,data,image,image_type,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET family_id=excluded.family_id,data=excluded.data,image=COALESCE(excluded.image,store_product_variants.image),image_type=COALESCE(excluded.image_type,store_product_variants.image_type),updated_at=CURRENT_TIMESTAMP")
+      .bind(v.id,familyId,JSON.stringify(v),bytes,type).run();
+    keep.push(v.id);
+  }
+  const all=await db.prepare("SELECT id FROM store_product_variants WHERE family_id=?").bind(familyId).all();
+  for(const row of all.results) if(!keep.includes(row.id)) await db.prepare("DELETE FROM store_product_variants WHERE id=?").bind(row.id).run();
+  return familyId;
+}
+
 function publicProduct(row) {
   const p = JSON.parse(row.data);
   return {...p,image:row.image ? `/api/product-image/${encodeURIComponent(row.id)}` : (p.legacyImage || "")};
 }
 async function getProductRows(db, activeOnly=false) {
-  const result = activeOnly
-    ? await db.prepare("SELECT id,data,image FROM store_products ORDER BY created_at DESC").all()
-    : await db.prepare("SELECT id,data,image FROM store_products ORDER BY created_at DESC").all();
+  const result = await db.prepare("SELECT id,data,image FROM store_products ORDER BY created_at DESC").all();
   return result.results.filter(row=>!activeOnly || JSON.parse(row.data).active !== false);
 }
 async function parseProduct(form, previous=null) {
@@ -104,8 +259,11 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/api/health") {
+        await ensureTables(env.DB);
         const result = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all();
-        return json({status:"success",database:"connected",tables:result.results});
+        const families = await env.DB.prepare("SELECT COUNT(*) AS total FROM store_product_families").first();
+        const variants = await env.DB.prepare("SELECT COUNT(*) AS total FROM store_product_variants").first();
+        return json({status:"success",database:"connected",tables:result.results,catalogue:{families:families.total,variants:variants.total,migration:"product-families-v1"}});
       }
 
       if (url.pathname.startsWith("/api/")) {
@@ -131,6 +289,54 @@ export default {
 
         if (url.pathname === "/api/admin/logout" && request.method === "POST") {
           return json({ok:true},200,{"Set-Cookie":cookie("",0),"Cache-Control":"no-store"});
+        }
+
+
+        // New family-and-variant catalogue API.
+        if (url.pathname === "/api/products" && request.method === "GET") {
+          return json({products:await readFamilies(env.DB,true)},200,{"Cache-Control":"no-store"});
+        }
+        if (url.pathname.startsWith("/api/variant-image/") && request.method === "GET") {
+          const id=decodeURIComponent(url.pathname.slice("/api/variant-image/".length));
+          const row=await env.DB.prepare("SELECT image,image_type FROM store_product_variants WHERE id=?").bind(id).first();
+          if(!row?.image) return new Response("Not found",{status:404});
+          return new Response(row.image,{headers:{"Content-Type":row.image_type||"image/jpeg","Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"}});
+        }
+        if (url.pathname === "/api/admin/products" && request.method === "GET") {
+          if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          return json({products:await readFamilies(env.DB,false)},200,{"Cache-Control":"no-store"});
+        }
+        if (url.pathname === "/api/admin/products" && request.method === "POST") {
+          if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          if(!sameOrigin(request)) return json({error:"Request origin rejected."},403);
+          const form=await request.formData();
+          const id=await saveFamily(env.DB,form);
+          return json({ok:true,id},201);
+        }
+        const familyRoute=url.pathname.match(/^\/api\/admin\/products\/([^/]+)$/);
+        if(familyRoute) {
+          if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          if(!sameOrigin(request)) return json({error:"Request origin rejected."},403);
+          const id=decodeURIComponent(familyRoute[1]);
+          const existing=await env.DB.prepare("SELECT id,data FROM store_product_families WHERE id=?").bind(id).first();
+          if(!existing) return json({error:"Product family not found."},404);
+          if(request.method==="DELETE") {
+            await env.DB.prepare("DELETE FROM store_product_variants WHERE family_id=?").bind(id).run();
+            await env.DB.prepare("DELETE FROM store_product_families WHERE id=?").bind(id).run();
+            return json({ok:true});
+          }
+          if(request.method==="PATCH") {
+            const body=await request.json();
+            const family=JSON.parse(existing.data);
+            if(typeof body.active==="boolean") family.active=body.active;
+            await env.DB.prepare("UPDATE store_product_families SET data=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(family),id).run();
+            return json({ok:true});
+          }
+          if(request.method==="PUT") {
+            const form=await request.formData();
+            await saveFamily(env.DB,form,id);
+            return json({ok:true,id});
+          }
         }
 
         if (url.pathname === "/api/products" && request.method === "GET") {

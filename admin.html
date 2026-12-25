@@ -32,9 +32,9 @@
     </div>
 
     <div class="stats" aria-label="Filter products by visibility">
-      <button class="stat active" type="button" data-filter="all" aria-pressed="true"><span>Total products</span><strong id="totalCount">0</strong><small>Click to view all</small></button>
-      <button class="stat" type="button" data-filter="visible" aria-pressed="false"><span>Visible in store</span><strong id="activeCount">0</strong><small>Click to view visible products</small></button>
-      <button class="stat" type="button" data-filter="hidden" aria-pressed="false"><span>Hidden products</span><strong id="hiddenCount">0</strong><small>Click to view hidden products</small></button>
+      <button class="stat active" type="button" data-filter="all" aria-pressed="true"><span>Product listings</span><strong id="totalCount">0</strong><small>Click to view all</small></button>
+      <button class="stat" type="button" data-filter="visible" aria-pressed="false"><span>Visible listings</span><strong id="activeCount">0</strong><small>Click to view visible products</small></button>
+      <button class="stat" type="button" data-filter="hidden" aria-pressed="false"><span>Hidden listings</span><strong id="hiddenCount">0</strong><small>Click to view hidden products</small></button>
     </div>
 
     <section id="editor" class="editor hidden">
@@ -42,18 +42,32 @@
       <form id="productForm">
         <input id="productId" type="hidden">
         <div class="form-grid">
-          <label class="wide">Product name<input id="productName" name="name" placeholder="e.g. Premium Leather MagSafe Cover" required maxlength="140"></label>
+          <label class="wide">Product design / name<input id="productName" name="name" placeholder="e.g. Premium Leather MagSafe Cover" required maxlength="140"></label>
           <label>Category<select id="productCategory" name="category" required><option value="Phone Covers">Phone covers</option><option value="Screen Protectors">Screen protectors</option><option value="Camera Protectors">Camera protectors</option><option value="Other Accessories">Other accessories</option></select></label>
           <label>Brand<input id="productBrand" name="brand" placeholder="e.g. Vivo" required maxlength="60"></label>
-          <label class="wide">Compatible phone models / series<input id="productModels" name="models" placeholder="Vivo X300 Pro, Vivo X300 Series" required><small>Separate multiple models with commas. Only add models this exact product fits.</small></label>
-          <label class="wide">Available colours<input id="productColours" name="colours" placeholder="Black, Gray, White"><small>Separate colours with commas.</small></label>
-          <label>Offer price (৳)<input id="productPrice" name="price" type="number" min="1" step="1" required></label>
-          <label>Regular price (৳)<input id="productRegularPrice" name="regularPrice" type="number" min="0" step="1"></label>
           <label class="wide">Offer label<input id="productTag" name="tag" placeholder="e.g. Special Offer" maxlength="40"></label>
           <label class="wide">Product description<textarea id="productDescription" name="description" rows="3" placeholder="Optional product details"></textarea></label>
-          <label class="wide">Product photo<input id="productImage" name="image" type="file" accept="image/jpeg,image/png,image/webp"><small>Choose a clear JPG, PNG or WebP photo. The dashboard automatically resizes large images before saving. Maximum saved size: 1.2 MB.</small><img id="imagePreview" class="image-preview hidden" alt="Selected product preview"></label>
-          <label class="check-label wide"><input id="productActive" name="active" type="checkbox" checked> Show this product on the website</label>
         </div>
+        <div class="variant-heading">
+          <div><h3>Phone models, colours and prices</h3><p class="muted">Each row is one exact phone model + colour combination. Set a different price, stock and photo for each one.</p></div>
+          <button id="addVariantButton" class="secondary" type="button">＋ Add model / colour</button>
+        </div>
+        <div id="variantRows" class="variant-rows"></div>
+        <template id="variantTemplate">
+          <div class="variant-row">
+            <input type="hidden" data-field="id">
+            <label>Phone model<input data-field="model" placeholder="Vivo X300 Pro" required></label>
+            <label>Colour<input data-field="colour" placeholder="Black" required></label>
+            <label>Offer price (৳)<input data-field="price" type="number" min="1" step="1" value="850" required></label>
+            <label>Regular price (৳)<input data-field="regularPrice" type="number" min="0" step="1" value="1150"></label>
+            <label>Stock quantity<input data-field="stock" type="number" min="0" step="1" placeholder="Not set"></label>
+            <label>SKU<input data-field="sku" placeholder="Auto if blank"></label>
+            <label class="variant-photo">Variant photo<input data-field="image" type="file" accept="image/jpeg,image/png,image/webp"><img data-field="preview" class="image-preview hidden" alt="Variant photo preview"></label>
+            <label class="variant-active"><input data-field="active" type="checkbox" checked> Available</label>
+            <button class="remove-variant" type="button" data-remove-variant>Remove this combination</button>
+          </div>
+        </template>
+        <label class="check-label wide"><input id="productActive" name="active" type="checkbox" checked> Show this product family on the website</label>
         <div class="form-actions"><button class="primary" id="saveButton" type="submit">Save product</button><button class="secondary" id="cancelEditBottom" type="button">Cancel</button><span id="formMessage" class="message" role="status"></span></div>
       </form>
     </section>
