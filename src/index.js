@@ -183,7 +183,7 @@ function parseVariants(value, category) {
       id:String(v.id || crypto.randomUUID()),model,colour,price,regularPrice,
       sku:String(v.sku || ("SCH-"+slug(model)+(colour?"-"+slug(colour):"")+"-"+Math.random().toString(36).slice(2,7))).toUpperCase(),
       stock,active:v.active !== false,
-      imageProductId:v.imageProductId || null,legacyImage:v.legacyImage || ""
+      imageProductId:v.imageProductId || null,legacyImage:v.legacyImage || "",imageExpected:v.imageExpected === true
     };
   });
 }
@@ -202,10 +202,12 @@ async function saveFamily(db, form, existingId=null) {
   const variants=parseVariants(form.get("variants"),category);
   await db.prepare("INSERT INTO store_product_families (id,data,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=CURRENT_TIMESTAMP").bind(familyId,JSON.stringify(family)).run();
   const keep=[];
+  let imagesSaved=0;
   for(let i=0;i<variants.length;i++){
     const v=variants[i];
     const file=form.get("variantImage_"+i);
     let bytes=null,type=null;
+    if(v.imageExpected && (!file || typeof file.arrayBuffer!=="function" || !file.size)) throw new Error("The selected photo did not reach the server. Please choose the photo again and retry.");
     if(file && typeof file.arrayBuffer==="function" && file.size){
       if(file.size>MAX_IMAGE_BYTES) throw new Error("Variant image is too large. Please use an image under 1.2 MB.");
       if(!["image/jpeg","image/png","image/webp"].includes(file.type)) throw new Error("Use JPG, PNG or WebP images.");
@@ -218,12 +220,13 @@ async function saveFamily(db, form, existingId=null) {
     if(bytes){
       const saved=await db.prepare("SELECT length(image) AS image_bytes FROM store_product_variants WHERE id=?").bind(v.id).first();
       if(!saved || Number(saved.image_bytes)!==bytes.byteLength) throw new Error("The product details were received, but the photo could not be confirmed in storage. Please try a smaller JPG image.");
+      if(file && typeof file.arrayBuffer==="function" && file.size) imagesSaved++;
     }
     keep.push(v.id);
   }
   const all=await db.prepare("SELECT id FROM store_product_variants WHERE family_id=?").bind(familyId).all();
   for(const row of all.results) if(!keep.includes(row.id)) await db.prepare("DELETE FROM store_product_variants WHERE id=?").bind(row.id).run();
-  return familyId;
+  return {id:familyId,imagesSaved};
 }
 
 function publicProduct(row) {
@@ -305,7 +308,7 @@ export default {
           const id=decodeURIComponent(url.pathname.slice("/api/variant-image/".length));
           const row=await env.DB.prepare("SELECT image,image_type FROM store_product_variants WHERE id=?").bind(id).first();
           if(!row?.image) return new Response("Not found",{status:404});
-          return new Response(row.image,{headers:{"Content-Type":row.image_type||"image/jpeg","Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"}});
+          return new Response(row.image,{headers:{"Content-Type":row.image_type||"image/jpeg","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
         }
         if (url.pathname === "/api/admin/products" && request.method === "GET") {
           if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
@@ -315,8 +318,8 @@ export default {
           if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
           if(!sameOrigin(request)) return json({error:"Request origin rejected."},403);
           const form=await request.formData();
-          const id=await saveFamily(env.DB,form);
-          return json({ok:true,id},201);
+          const saved=await saveFamily(env.DB,form);
+          return json({ok:true,...saved},201);
         }
         const familyRoute=url.pathname.match(/^\/api\/admin\/products\/([^/]+)$/);
         if(familyRoute) {
@@ -339,8 +342,8 @@ export default {
           }
           if(request.method==="PUT") {
             const form=await request.formData();
-            await saveFamily(env.DB,form,id);
-            return json({ok:true,id});
+            const saved=await saveFamily(env.DB,form,id);
+            return json({ok:true,...saved});
           }
         }
 

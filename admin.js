@@ -91,19 +91,22 @@ productForm.addEventListener("submit",async e=>{
    const row=rows[i],get=field=>row.querySelector('[data-field="'+field+'"]');
    const stock=get("stock").value;
    const colour=needsColour()?get("colour").value.trim():"";
+   const imageInput=get("image");
+   const file=imageInput._compressedFile||imageInput.files[0];
    const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour,
     price:get("price").value,regularPrice:get("regularPrice").value,stock:stock===""?null:Number(stock),
-    sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||""};
+    sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||"",imageExpected:Boolean(file)};
    if(!variant.model)throw new Error("Every variant needs an exact phone model.");
    if(needsColour()&&!variant.colour)throw new Error("Every phone cover variant needs a colour.");
    variants.push(variant);
-   const file=get("image")._compressedFile||get("image").files[0];
    if(file)form.set("variantImage_"+i,file,file.name);
   }
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
-  await api(endpoint,{method:editingId?"PUT":"POST",body:form});
-  $("formMessage").textContent="Saved successfully.";await loadProducts();
+  const selectedImageCount=variants.filter(v=>v.imageExpected).length;
+  const saved=await api(endpoint,{method:editingId?"PUT":"POST",body:form});
+  if(Number(saved.imagesSaved||0)!==selectedImageCount)throw new Error("Product details were saved, but the server could not confirm every selected photo. Please edit the product and retry the photo upload.");
+  $("formMessage").textContent=selectedImageCount?"Product and photo saved successfully.":"Product saved successfully.";await loadProducts();
   setTimeout(()=>{$("editor").classList.add("hidden");resetEditor();},500);
  }catch(err){$("formMessage").textContent=err.message;}finally{button.disabled=false;}
 });
