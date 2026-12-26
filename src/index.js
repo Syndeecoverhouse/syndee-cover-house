@@ -308,7 +308,8 @@ export default {
           const id=decodeURIComponent(url.pathname.slice("/api/variant-image/".length));
           const row=await env.DB.prepare("SELECT image,image_type FROM store_product_variants WHERE id=?").bind(id).first();
           if(!row?.image) return new Response("Not found",{status:404});
-          return new Response(row.image,{headers:{"Content-Type":row.image_type||"image/jpeg","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+          const imageBytes = new Uint8Array(row.image);
+          return new Response(imageBytes,{headers:{"Content-Type":row.image_type||"image/jpeg","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
         }
         if (url.pathname === "/api/admin/products" && request.method === "GET") {
           if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
@@ -356,7 +357,8 @@ export default {
           const id = decodeURIComponent(url.pathname.slice("/api/product-image/".length));
           const row = await env.DB.prepare("SELECT image,image_type FROM store_products WHERE id=?").bind(id).first();
           if (!row?.image) return new Response("Not found",{status:404});
-          return new Response(row.image,{headers:{"Content-Type":row.image_type || "image/jpeg","Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"}});
+          const imageBytes = new Uint8Array(row.image);
+          return new Response(imageBytes,{headers:{"Content-Type":row.image_type || "image/jpeg","Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"}});
         }
 
         if (url.pathname === "/api/admin/products" && request.method === "GET") {
