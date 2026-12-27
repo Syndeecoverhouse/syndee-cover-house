@@ -15,7 +15,7 @@ function render(){
  $("products").innerHTML=list.length?list.map(p=>{
   const available=variants(p),first=available[0]||((p.variants||[])[0]),prices=available.map(v=>Number(v.price)||0);
   const min=prices.length?Math.min(...prices):0,regular=available.find(v=>v.regularPrice>v.price)?.regularPrice;
-  const image=first?.thumbnail||first?.image||"";
+  const image=p.thumbnail||first?.thumbnail||first?.image||"";
   const models=[...new Set(available.map(v=>v.model))],colours=[...new Set(available.map(v=>v.colour))];
   return `<article class="card" data-family="${esc(p.id)}">
    <div class="photo">

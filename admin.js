@@ -18,6 +18,7 @@ $("loginForm").addEventListener("submit",async e=>{e.preventDefault();const b=e.
 $("logoutButton").addEventListener("click",async()=>{try{await api("/api/admin/logout",{method:"POST"});}catch(_){}showLogin();});
 
 function needsColour(){return !["Screen Protectors","Camera Protectors"].includes($("productCategory").value);}
+$("familyThumbnail").addEventListener("change",async()=>{const input=$("familyThumbnail"),file=input.files[0];if(!file)return;try{const compressed=await compressImage(file);input._compressedFile=compressed;$("familyThumbnailPreview").src=URL.createObjectURL(compressed);$("familyThumbnailPreview").classList.remove("hidden");}catch(err){$("formMessage").textContent=err.message;input.value="";input._compressedFile=null;}});
 function updateVariantCategoryUI(){
  const colourRequired=needsColour();
  $("variantHeadingTitle").textContent=colourRequired?"Phone models, colours and prices":"Phone models and prices";
@@ -32,7 +33,7 @@ function updateVariantCategoryUI(){
 function resetEditor(){
  editingId=null;productForm.reset();$("productId").value="";$("productActive").checked=true;
  $("editorTitle").textContent="Add a product family";$("saveButton").textContent="Save product family";$("formMessage").textContent="";
- $("variantRows").innerHTML="";addVariantRow();updateVariantCategoryUI();
+ $("variantRows").innerHTML="";$("familyThumbnail").value="";$("familyThumbnail")._compressedFile=null;$("familyThumbnailPreview").removeAttribute("src");$("familyThumbnailPreview").classList.add("hidden");addVariantRow();updateVariantCategoryUI();
 }
 function addVariantRow(v={}){
  const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);
@@ -42,8 +43,6 @@ function addVariantRow(v={}){
  const active=row.querySelector('[data-field="active"]');active.checked=v.active!==false;
  const preview=row.querySelector('[data-field="preview"]');
  if(v.image){preview.src=v.image;preview.classList.remove("hidden");}
- const thumbnailPreview=row.querySelector('[data-field="thumbnailPreview"]');
- if(v.thumbnail){thumbnailPreview.src=v.thumbnail;thumbnailPreview.classList.remove("hidden");}
  const gallery=row.querySelector('[data-field="gallery"]');
  (v.gallery||[]).filter(photo=>!photo.primary).forEach(photo=>{
   const item=document.createElement("label");item.className="gallery-existing";
@@ -66,12 +65,6 @@ function addVariantRow(v={}){
    }catch(err){$("formMessage").textContent=err.message;extraFiles.value="";extraFiles._compressedFiles=[];}
   })();
  });
- const thumbnailInput=row.querySelector('[data-field="thumbnail"]');
- thumbnailInput.addEventListener("change",async()=>{
-  const f=thumbnailInput.files[0];if(!f)return;
-  try{const compressed=await compressImage(f);thumbnailInput._compressedFile=compressed;thumbnailPreview.src=URL.createObjectURL(compressed);thumbnailPreview.classList.remove("hidden");}
-  catch(err){$("formMessage").textContent=err.message;thumbnailInput.value="";}
- });
  const file=row.querySelector('[data-field="image"]');
  file.addEventListener("change",async()=>{
   const f=file.files[0];if(!f)return;
@@ -88,6 +81,7 @@ function openEditor(p=null){
   $("productId").value=p.id;$("productName").value=p.name||"";$("productCategory").value=p.category||"Phone Covers";
   $("productBrand").value=p.brand||"";$("productTag").value=p.tag||"";$("productDescription").value=p.description||"";
   $("productActive").checked=p.active!==false;$("variantRows").innerHTML="";
+  const existingThumbnail=p.thumbnail||(p.variants||[]).find(v=>v.thumbnail)?.thumbnail;if(existingThumbnail){$("familyThumbnailPreview").src=existingThumbnail;$("familyThumbnailPreview").classList.remove("hidden");}
   (p.variants||[]).forEach(v=>addVariantRow(v));
  }
  $("editor").classList.remove("hidden");$("editor").scrollIntoView({behavior:"smooth",block:"start"});
@@ -122,25 +116,26 @@ productForm.addEventListener("submit",async e=>{
    const colour=needsColour()?get("colour").value.trim():"";
    const imageInput=get("image");
    const file=imageInput._compressedFile||imageInput.files[0];
-   const thumbnailInput=get("thumbnail");
-   const thumbnailFile=thumbnailInput._compressedFile||thumbnailInput.files[0];
    await get("images")._compressionPromise;
    const extraFiles=get("images")._compressedFiles||[...get("images").files];
    const removeGallery=[...row.querySelectorAll("[data-remove-gallery]:checked")].map(el=>el.dataset.removeGallery);
    const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour,
     price:get("price").value,regularPrice:get("regularPrice").value,stock:stock===""?null:Number(stock),
-    sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||"",imageExpected:Boolean(file),thumbnailExpected:Boolean(thumbnailFile)};
+    sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||"",imageExpected:Boolean(file)};
    if(!variant.model)throw new Error("Every variant needs an exact phone model.");
    if(needsColour()&&!variant.colour)throw new Error("Every phone cover variant needs a colour.");
    variants.push(variant);
    if(file)form.set("variantImage_"+i,file,file.name);
-   if(thumbnailFile)form.set("variantThumbnail_"+i,thumbnailFile,thumbnailFile.name);
    extraFiles.forEach(photo=>form.append("variantImages_"+i,photo,photo.name));
    form.set("removeGallery_"+i,JSON.stringify(removeGallery));
   }
+  const familyThumbnailInput=$("familyThumbnail");
+  const familyThumbnailFile=familyThumbnailInput._compressedFile||familyThumbnailInput.files[0];
+  if(familyThumbnailFile)form.set("familyThumbnail",familyThumbnailFile,familyThumbnailFile.name);
+  form.set("familyThumbnailExpected",familyThumbnailFile?"true":"false");
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
-  const selectedImageCount=variants.reduce((n,v)=>n+Number(v.imageExpected)+Number(v.thumbnailExpected),0)+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
+  const selectedImageCount=Number(Boolean(familyThumbnailFile))+variants.reduce((n,v)=>n+Number(v.imageExpected),0)+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
   const saved=await api(endpoint,{method:editingId?"PUT":"POST",body:form});
   if(Number(saved.imagesSaved||0)!==selectedImageCount)throw new Error("Product details were saved, but the server could not confirm every selected photo. Please edit the product and retry the photo upload.");
   $("formMessage").textContent=selectedImageCount?"Product and photo saved successfully.":"Product saved successfully.";await loadProducts();
@@ -164,7 +159,7 @@ function renderProducts(){
   const count=(p.variants||[]).length,models=[...new Set((p.variants||[]).map(v=>v.model))];
   const min=Math.min(...(p.variants||[]).map(v=>Number(v.price)||0));
   const stock=(p.variants||[]).filter(v=>v.stock!==null&&v.stock!==undefined).length;
-  const thumb=(p.variants||[]).find(v=>v.image)?.image;
+  const thumb=p.thumbnail||(p.variants||[]).find(v=>v.thumbnail||v.image)?.thumbnail||(p.variants||[]).find(v=>v.image)?.image;
   return `<article class="product-row">${thumb?'<img class="product-thumb" src="'+esc(thumb)+'" alt="">':'<div class="product-thumb"></div>'}
    <div><div class="product-name">${esc(p.name)} <span class="status ${p.active===false?"off":""}">${p.active===false?"Hidden":"Visible"}</span></div>
    <div class="product-meta">${esc(p.brand)} · ${esc(p.category)}<br>${models.length} phone models · ${count} ${["Screen Protectors","Camera Protectors"].includes(p.category)?"model variants":"model/colour combinations"}<br>From ${money(min)} · Stock entered for ${stock}/${count} combinations</div></div>
