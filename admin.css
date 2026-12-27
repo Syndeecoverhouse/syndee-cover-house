@@ -15,3 +15,10 @@
 .variant-row .image-preview{display:block;max-width:110px;max-height:110px;object-fit:contain;margin-top:8px}
 @media(max-width:700px){.variant-heading{display:block}.variant-heading button{margin-top:12px}.variant-row{grid-template-columns:repeat(2,minmax(0,1fr))}.variant-row .variant-photo{grid-column:span 2}}
 @media(max-width:420px){.variant-row{grid-template-columns:1fr}.variant-row .variant-photo{grid-column:auto}}
+
+.variant-gallery{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 14px;grid-column:1/-1}
+.gallery-existing{display:flex;flex-direction:column;gap:5px;font-size:10px;color:var(--muted);border:1px solid var(--line);padding:6px;background:#fff}
+.gallery-existing img{width:82px;height:82px;object-fit:contain;background:var(--soft)}
+.gallery-existing span{display:flex;align-items:center;gap:4px}
+.gallery-new{font-size:10px;padding:5px 8px;background:var(--soft);border-radius:4px}
+.variant-photo small{display:block;color:var(--muted);font-size:10px;margin-top:5px}
