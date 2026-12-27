@@ -53,6 +53,7 @@
           <button id="addVariantButton" class="secondary" type="button">＋ Add model / colour</button>
         </div>
         <div class="family-thumbnail-field"><label>Product thumbnail (one photo for this product listing)<input id="familyThumbnail" type="file" accept="image/jpeg,image/png,image/webp"></label><img id="familyThumbnailPreview" class="image-preview hidden" alt="Product thumbnail preview"><small class="muted">This single thumbnail is shared by all phone models and colours. Model/colour-specific photos go in the gallery below.</small></div>
+        <div class="family-video-field"><label>Product video (one optional MP4 video for this listing)<input id="familyVideo" type="file" accept="video/mp4"></label><video id="familyVideoPreview" class="video-preview hidden" controls playsinline preload="metadata"></video><button id="removeFamilyVideo" class="secondary hidden" type="button">Remove existing video</button><small class="muted">One video is shared by every phone model and colour. It appears after the product photos. MP4 only, maximum 1.5 MB.</small></div>
         <div id="variantRows" class="variant-rows"></div>
         <template id="variantTemplate">
           <div class="variant-row">
