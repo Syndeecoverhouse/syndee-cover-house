@@ -42,6 +42,8 @@ function addVariantRow(v={}){
  const active=row.querySelector('[data-field="active"]');active.checked=v.active!==false;
  const preview=row.querySelector('[data-field="preview"]');
  if(v.image){preview.src=v.image;preview.classList.remove("hidden");}
+ const thumbnailPreview=row.querySelector('[data-field="thumbnailPreview"]');
+ if(v.thumbnail){thumbnailPreview.src=v.thumbnail;thumbnailPreview.classList.remove("hidden");}
  const gallery=row.querySelector('[data-field="gallery"]');
  (v.gallery||[]).filter(photo=>!photo.primary).forEach(photo=>{
   const item=document.createElement("label");item.className="gallery-existing";
@@ -63,6 +65,12 @@ function addVariantRow(v={}){
     }
    }catch(err){$("formMessage").textContent=err.message;extraFiles.value="";extraFiles._compressedFiles=[];}
   })();
+ });
+ const thumbnailInput=row.querySelector('[data-field="thumbnail"]');
+ thumbnailInput.addEventListener("change",async()=>{
+  const f=thumbnailInput.files[0];if(!f)return;
+  try{const compressed=await compressImage(f);thumbnailInput._compressedFile=compressed;thumbnailPreview.src=URL.createObjectURL(compressed);thumbnailPreview.classList.remove("hidden");}
+  catch(err){$("formMessage").textContent=err.message;thumbnailInput.value="";}
  });
  const file=row.querySelector('[data-field="image"]');
  file.addEventListener("change",async()=>{
@@ -114,22 +122,25 @@ productForm.addEventListener("submit",async e=>{
    const colour=needsColour()?get("colour").value.trim():"";
    const imageInput=get("image");
    const file=imageInput._compressedFile||imageInput.files[0];
+   const thumbnailInput=get("thumbnail");
+   const thumbnailFile=thumbnailInput._compressedFile||thumbnailInput.files[0];
    await get("images")._compressionPromise;
    const extraFiles=get("images")._compressedFiles||[...get("images").files];
    const removeGallery=[...row.querySelectorAll("[data-remove-gallery]:checked")].map(el=>el.dataset.removeGallery);
    const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour,
     price:get("price").value,regularPrice:get("regularPrice").value,stock:stock===""?null:Number(stock),
-    sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||"",imageExpected:Boolean(file)};
+    sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||"",imageExpected:Boolean(file),thumbnailExpected:Boolean(thumbnailFile)};
    if(!variant.model)throw new Error("Every variant needs an exact phone model.");
    if(needsColour()&&!variant.colour)throw new Error("Every phone cover variant needs a colour.");
    variants.push(variant);
    if(file)form.set("variantImage_"+i,file,file.name);
+   if(thumbnailFile)form.set("variantThumbnail_"+i,thumbnailFile,thumbnailFile.name);
    extraFiles.forEach(photo=>form.append("variantImages_"+i,photo,photo.name));
    form.set("removeGallery_"+i,JSON.stringify(removeGallery));
   }
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
-  const selectedImageCount=variants.filter(v=>v.imageExpected).length+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
+  const selectedImageCount=variants.filter(v=>v.imageExpected||v.thumbnailExpected).length+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
   const saved=await api(endpoint,{method:editingId?"PUT":"POST",body:form});
   if(Number(saved.imagesSaved||0)!==selectedImageCount)throw new Error("Product details were saved, but the server could not confirm every selected photo. Please edit the product and retry the photo upload.");
   $("formMessage").textContent=selectedImageCount?"Product and photo saved successfully.":"Product saved successfully.";await loadProducts();
