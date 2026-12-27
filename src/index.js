@@ -79,6 +79,8 @@ async function ensureTables(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_store_variants_family ON store_product_variants(family_id)").run();
   try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN image BLOB").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN image_type TEXT").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN thumbnail BLOB").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN thumbnail_type TEXT").run(); } catch (_) {}
   await db.prepare(`CREATE TABLE IF NOT EXISTS store_variant_gallery_images (
     id TEXT PRIMARY KEY, variant_id TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
     image BLOB NOT NULL, image_type TEXT NOT NULL DEFAULT 'image/jpeg',
@@ -149,7 +151,7 @@ async function ensureTables(db) {
 async function readFamilies(db, activeOnly=false) {
   const [familyRows,variantRows,legacyImageRows,galleryRows] = await Promise.all([
     db.prepare("SELECT id,data FROM store_product_families ORDER BY created_at DESC").all(),
-    db.prepare("SELECT id,family_id,data,image FROM store_product_variants ORDER BY created_at ASC").all(),
+    db.prepare("SELECT id,family_id,data,image,thumbnail FROM store_product_variants ORDER BY created_at ASC").all(),
     db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all(),
     db.prepare("SELECT id,variant_id,sort_order FROM store_variant_gallery_images ORDER BY sort_order ASC,created_at ASC").all()
   ]);
@@ -165,7 +167,8 @@ async function readFamilies(db, activeOnly=false) {
     v.image = v.legacyImage ? v.legacyImage : "";
     if (row.image) v.image = "/api/variant-image/" + encodeURIComponent(row.id);
     else if (v.imageProductId && legacyImageIds.has(v.imageProductId)) v.image = "/api/product-image/" + encodeURIComponent(v.imageProductId);
-    v.gallery = [...(v.image?[{id:"primary",url:v.image,primary:true}]:[]),...(galleryByVariant.get(row.id)||[])];
+    v.thumbnail = row.thumbnail ? "/api/variant-thumbnail-image/" + encodeURIComponent(row.id) : v.image;
+    v.gallery = [...(row.thumbnail?[{id:"thumbnail",url:v.thumbnail,primary:true}]:[]),...(v.image&&(!row.thumbnail||v.image!==v.thumbnail)?[{id:"primary",url:v.image,primary:false}]:[]),...(galleryByVariant.get(row.id)||[])];
     if (!byFamily.has(row.family_id)) byFamily.set(row.family_id,[]);
     byFamily.get(row.family_id).push(v);
   }
@@ -197,7 +200,7 @@ function parseVariants(value, category) {
       id:String(v.id || crypto.randomUUID()),model,colour,price,regularPrice,
       sku:String(v.sku || ("SCH-"+slug(model)+(colour?"-"+slug(colour):"")+"-"+Math.random().toString(36).slice(2,7))).toUpperCase(),
       stock,active:v.active !== false,
-      imageProductId:v.imageProductId || null,legacyImage:v.legacyImage || "",imageExpected:v.imageExpected === true
+      imageProductId:v.imageProductId || null,legacyImage:v.legacyImage || "",imageExpected:v.imageExpected === true,thumbnailExpected:v.thumbnailExpected === true
     };
   });
 }
@@ -220,21 +223,34 @@ async function saveFamily(db, form, existingId=null) {
   for(let i=0;i<variants.length;i++){
     const v=variants[i];
     const file=form.get("variantImage_"+i);
-    let bytes=null,type=null;
+    const thumbnailFile=form.get("variantThumbnail_"+i);
+    let bytes=null,type=null,thumbnailBytes=null,thumbnailType=null;
+    if(v.thumbnailExpected && (!thumbnailFile || typeof thumbnailFile.arrayBuffer!=="function" || !thumbnailFile.size)) throw new Error("The selected thumbnail did not reach the server. Please choose it again and retry.");
+    if(thumbnailFile && typeof thumbnailFile.arrayBuffer==="function" && thumbnailFile.size){
+      if(thumbnailFile.size>MAX_IMAGE_BYTES) throw new Error("Thumbnail is too large. Please use an image under 1.2 MB.");
+      if(!["image/jpeg","image/png","image/webp"].includes(thumbnailFile.type)) throw new Error("Use JPG, PNG or WebP thumbnails.");
+      thumbnailBytes=await thumbnailFile.arrayBuffer();thumbnailType=thumbnailFile.type;
+    }
     if(v.imageExpected && (!file || typeof file.arrayBuffer!=="function" || !file.size)) throw new Error("The selected photo did not reach the server. Please choose the photo again and retry.");
     if(file && typeof file.arrayBuffer==="function" && file.size){
       if(file.size>MAX_IMAGE_BYTES) throw new Error("Variant image is too large. Please use an image under 1.2 MB.");
       if(!["image/jpeg","image/png","image/webp"].includes(file.type)) throw new Error("Use JPG, PNG or WebP images.");
       bytes=await file.arrayBuffer(); type=file.type;
     }
-    const old=await db.prepare("SELECT image,image_type FROM store_product_variants WHERE id=?").bind(v.id).first();
+    const old=await db.prepare("SELECT image,image_type,thumbnail,thumbnail_type FROM store_product_variants WHERE id=?").bind(v.id).first();
     if(!bytes && old?.image){bytes=old.image;type=old.image_type;}
-    await db.prepare("INSERT INTO store_product_variants (id,family_id,data,image,image_type,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET family_id=excluded.family_id,data=excluded.data,image=COALESCE(excluded.image,store_product_variants.image),image_type=COALESCE(excluded.image_type,store_product_variants.image_type),updated_at=CURRENT_TIMESTAMP")
-      .bind(v.id,familyId,JSON.stringify(v),bytes,type).run();
+    if(!thumbnailBytes && old?.thumbnail){thumbnailBytes=old.thumbnail;thumbnailType=old.thumbnail_type;}
+    await db.prepare("INSERT INTO store_product_variants (id,family_id,data,image,image_type,thumbnail,thumbnail_type,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET family_id=excluded.family_id,data=excluded.data,image=COALESCE(excluded.image,store_product_variants.image),image_type=COALESCE(excluded.image_type,store_product_variants.image_type),thumbnail=COALESCE(excluded.thumbnail,store_product_variants.thumbnail),thumbnail_type=COALESCE(excluded.thumbnail_type,store_product_variants.thumbnail_type),updated_at=CURRENT_TIMESTAMP")
+      .bind(v.id,familyId,JSON.stringify(v),bytes,type,thumbnailBytes,thumbnailType).run();
     if(bytes){
       const saved=await db.prepare("SELECT length(image) AS image_bytes FROM store_product_variants WHERE id=?").bind(v.id).first();
       if(!saved || Number(saved.image_bytes)!==bytes.byteLength) throw new Error("The product details were received, but the photo could not be confirmed in storage. Please try a smaller JPG image.");
       if(file && typeof file.arrayBuffer==="function" && file.size) imagesSaved++;
+    }
+    if(thumbnailBytes){
+      const savedThumbnail=await db.prepare("SELECT length(thumbnail) AS image_bytes FROM store_product_variants WHERE id=?").bind(v.id).first();
+      if(!savedThumbnail || Number(savedThumbnail.image_bytes)!==thumbnailBytes.byteLength) throw new Error("The thumbnail could not be confirmed in storage. Please try again.");
+      if(thumbnailFile && typeof thumbnailFile.arrayBuffer==="function" && thumbnailFile.size) imagesSaved++;
     }
     const removeIds=JSON.parse(String(form.get("removeGallery_"+i)||"[]"));
     if(!Array.isArray(removeIds)) throw new Error("Gallery photo selection is invalid.");
@@ -341,6 +357,12 @@ export default {
           const row=await env.DB.prepare("SELECT image,image_type FROM store_variant_gallery_images WHERE id=?").bind(id).first();
           if(!row?.image) return new Response("Not found",{status:404});
           return new Response(new Uint8Array(row.image),{headers:{"Content-Type":row.image_type||"image/jpeg","Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"}});
+        }
+        if (url.pathname.startsWith("/api/variant-thumbnail-image/") && request.method === "GET") {
+          const id=decodeURIComponent(url.pathname.slice("/api/variant-thumbnail-image/".length));
+          const row=await env.DB.prepare("SELECT thumbnail,thumbnail_type FROM store_product_variants WHERE id=?").bind(id).first();
+          if(!row?.thumbnail) return new Response("Not found",{status:404});
+          return new Response(new Uint8Array(row.thumbnail),{headers:{"Content-Type":row.thumbnail_type||"image/jpeg","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
         }
         if (url.pathname.startsWith("/api/variant-image/") && request.method === "GET") {
           const id=decodeURIComponent(url.pathname.slice("/api/variant-image/".length));
