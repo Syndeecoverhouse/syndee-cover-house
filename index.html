@@ -146,8 +146,9 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.details-colours{display:flex;gap:9px;flex-wrap:wrap}
-.colour-choice{display:inline-flex;align-items:center;gap:7px;border:1px solid #dedbd5;background:#fff;padding:9px 13px;font-size:12px;cursor:pointer;border-radius:5px}
+.details-colours,.details-models{display:flex;gap:9px;flex-wrap:wrap}
+.colour-choice,.model-choice{display:inline-flex;align-items:center;gap:7px;border:1px solid #dedbd5;background:#fff;padding:9px 13px;font-size:12px;cursor:pointer;border-radius:5px}
+.model-choice.active{border:2px solid #191919;padding:8px 12px;background:#f7f6f3}
 .colour-choice.active{border:2px solid #191919;padding:8px 12px;background:#f7f6f3}
 .colour-dot{width:15px;height:15px;border-radius:50%;border:1px solid #c9c9c9;display:inline-block;flex:0 0 15px}
 .colour-dot.white{background:#fff}.colour-dot.gray{background:#929292}.colour-dot.grey{background:#929292}.colour-dot.black{background:#171717}.colour-dot.blue{background:#3676c8}.colour-dot.red{background:#c93b3b}.colour-dot.green{background:#39865a}.colour-dot.pink{background:#e9a8b8}.colour-dot.purple{background:#8061a8}.colour-dot.silver{background:linear-gradient(135deg,#fff,#aaa)}.colour-dot.gold{background:linear-gradient(135deg,#fff0a8,#b58b32)}
@@ -480,6 +481,7 @@ let selectedFamily=null;
 let selectedVariant=null;
 let selectedGalleryIndex=0;
 let selectedColour=null;
+let selectedModel=null;
 let currentGallery=[];
 function availableVariants(product){return (product.variants||[]).filter(v=>v.active!==false&&(v.stock===null||v.stock===undefined||Number(v.stock)>0));}
 function colourClass(value){const v=String(value||"").toLowerCase();return ["white","gray","grey","black","blue","red","green","pink","purple","silver","gold"].includes(v)?v:"";}
@@ -502,6 +504,15 @@ function renderVariantGallery(){
  if(prev)prev.hidden=currentGallery.length<2;if(next)next.hidden=currentGallery.length<2;
  thumbs.hidden=currentGallery.length<2;
 }
+function updateModelButtons(){
+ const container=document.getElementById("detailModels");
+ if(!container)return;
+ container.querySelectorAll("[data-select-model]").forEach(button=>{
+  const active=button.dataset.selectModel===selectedModel;
+  button.classList.toggle("active",active);
+  button.setAttribute("aria-pressed",active?"true":"false");
+ });
+}
 function renderColourButtons(options){
  const container=document.getElementById("detailColours");
  if(!container)return;
@@ -510,8 +521,7 @@ function renderColourButtons(options){
 }
 function updateVariantSelection(){
  if(!selectedFamily)return;
- const modelSelect=document.getElementById("detailModel");
- const model=modelSelect.value;
+ const model=selectedModel;
  const options=availableVariants(selectedFamily).filter(v=>v.model===model);
  const hasColour=!["Screen Protectors","Camera Protectors"].includes(selectedFamily.category);
  if(hasColour){
@@ -548,7 +558,7 @@ function openDetails(product) {
    <p class="eyebrow">${escapeHTML(product.category)}</p>
    <h2 id="detailsName">${escapeHTML(product.name)}</h2>
    <div class="details-prices"><strong id="detailPrice">${first?money(first.price):"Unavailable"}</strong><del id="detailRegularPrice">${first&&first.regularPrice>first.price?money(first.regularPrice):""}</del></div>
-   <div class="details-field"><b>Select your phone model</b><select id="detailModel" class="detail-select">${models.map(m=>`<option value="${escapeHTML(m)}">${escapeHTML(m)}</option>`).join("")}</select></div>
+   <div class="details-field"><b>Select your phone model</b><div id="detailModels" class="details-models">${models.map((m,index)=>`<button type="button" class="model-choice ${index===0?"active":""}" data-select-model="${escapeHTML(m)}" aria-pressed="${index===0?"true":"false"}">${escapeHTML(m)}</button>`).join("")}</div></div>
    ${["Screen Protectors","Camera Protectors"].includes(product.category)?"":'<div class="details-field" id="detailColourField"><b>Select colour</b><div id="detailColours" class="details-colours"></div><p class="details-note">Browse all colours in the gallery, or choose a colour to see its photos.</p></div>'}
    <div class="details-field"><b>Product details</b><p>${escapeHTML(product.description||"")}</p></div>
    <button class="details-add" type="button">Add to bag — ${first?money(first.price):"Unavailable"}</button>
@@ -556,8 +566,8 @@ function openDetails(product) {
   </div>
  </div>`;
  modal.classList.add("visible");document.body.classList.add("details-open");
- const modelSelect=document.getElementById("detailModel");
- modelSelect.addEventListener("change",()=>{selectedColour=null;selectedVariant=null;updateVariantSelection();});
+ selectedModel=models[0]||null;
+ updateModelButtons();
  updateVariantSelection();
 }
 window.addEventListener("syndee-open-product",event=>{
@@ -565,7 +575,9 @@ window.addEventListener("syndee-open-product",event=>{
 });
 detailsContent.addEventListener("click",event=>{
  const colour=event.target.closest("[data-select-colour]");
+ const model=event.target.closest("[data-select-model]");
  const step=event.target.closest("[data-gallery-step]"),thumb=event.target.closest("[data-gallery-index]");
+ if(model){if(selectedModel!==model.dataset.selectModel){selectedModel=model.dataset.selectModel;selectedColour=null;selectedVariant=null;updateModelButtons();updateVariantSelection();}return;}
  if(colour){const clickedColour=colour.dataset.selectColour;selectedColour=selectedColour===clickedColour?null:clickedColour;updateVariantSelection();return;}
  if(step){const total=currentGallery.length;if(total>1){selectedGalleryIndex=(selectedGalleryIndex+Number(step.dataset.galleryStep)+total)%total;renderVariantGallery();}return;}
  if(thumb){selectedGalleryIndex=Number(thumb.dataset.galleryIndex);renderVariantGallery();return;}
