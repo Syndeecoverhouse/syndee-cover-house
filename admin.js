@@ -81,7 +81,7 @@ function openEditor(p=null){
   $("productId").value=p.id;$("productName").value=p.name||"";$("productCategory").value=p.category||"Phone Covers";
   $("productBrand").value=p.brand||"";$("productTag").value=p.tag||"";$("productDescription").value=p.description||"";
   $("productActive").checked=p.active!==false;$("variantRows").innerHTML="";
-  if(p.thumbnail){$("familyThumbnailPreview").src=p.thumbnail;$("familyThumbnailPreview").classList.remove("hidden");}
+  const existingThumbnail=p.thumbnail||(p.variants||[]).find(v=>v.thumbnail)?.thumbnail;if(existingThumbnail){$("familyThumbnailPreview").src=existingThumbnail;$("familyThumbnailPreview").classList.remove("hidden");}
   (p.variants||[]).forEach(v=>addVariantRow(v));
  }
  $("editor").classList.remove("hidden");$("editor").scrollIntoView({behavior:"smooth",block:"start"});
@@ -159,7 +159,7 @@ function renderProducts(){
   const count=(p.variants||[]).length,models=[...new Set((p.variants||[]).map(v=>v.model))];
   const min=Math.min(...(p.variants||[]).map(v=>Number(v.price)||0));
   const stock=(p.variants||[]).filter(v=>v.stock!==null&&v.stock!==undefined).length;
-  const thumb=(p.variants||[]).find(v=>v.image)?.image;
+  const thumb=p.thumbnail||(p.variants||[]).find(v=>v.thumbnail||v.image)?.thumbnail||(p.variants||[]).find(v=>v.image)?.image;
   return `<article class="product-row">${thumb?'<img class="product-thumb" src="'+esc(thumb)+'" alt="">':'<div class="product-thumb"></div>'}
    <div><div class="product-name">${esc(p.name)} <span class="status ${p.active===false?"off":""}">${p.active===false?"Hidden":"Visible"}</span></div>
    <div class="product-meta">${esc(p.brand)} · ${esc(p.category)}<br>${models.length} phone models · ${count} ${["Screen Protectors","Camera Protectors"].includes(p.category)?"model variants":"model/colour combinations"}<br>From ${money(min)} · Stock entered for ${stock}/${count} combinations</div></div>
