@@ -140,7 +140,7 @@ productForm.addEventListener("submit",async e=>{
   }
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
-  const selectedImageCount=variants.filter(v=>v.imageExpected||v.thumbnailExpected).length+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
+  const selectedImageCount=variants.reduce((n,v)=>n+Number(v.imageExpected)+Number(v.thumbnailExpected),0)+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
   const saved=await api(endpoint,{method:editingId?"PUT":"POST",body:form});
   if(Number(saved.imagesSaved||0)!==selectedImageCount)throw new Error("Product details were saved, but the server could not confirm every selected photo. Please edit the product and retry the photo upload.");
   $("formMessage").textContent=selectedImageCount?"Product and photo saved successfully.":"Product saved successfully.";await loadProducts();
