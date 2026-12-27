@@ -50,13 +50,17 @@ function addVariantRow(v={}){
  });
  row.querySelector('[data-remove-variant]').addEventListener("click",()=>{row.remove();if(!$("variantRows").children.length)addVariantRow();});
  const extraFiles=row.querySelector('[data-field="images"]');
- extraFiles.addEventListener("change",()=>{
+ extraFiles.addEventListener("change",async()=>{
   const gallery=row.querySelector('[data-field="gallery"]');
   gallery.querySelectorAll(".gallery-new").forEach(el=>el.remove());
-  [...extraFiles.files].forEach(photo=>{
-   const item=document.createElement("span");item.className="gallery-new";item.textContent=photo.name;
-   gallery.appendChild(item);
-  });
+  try{
+   extraFiles._compressedFiles=[];
+   for(const photo of [...extraFiles.files]){
+    const compressed=await compressImage(photo);extraFiles._compressedFiles.push(compressed);
+    const item=document.createElement("span");item.className="gallery-new";item.textContent=photo.name+" ✓";
+    gallery.appendChild(item);
+   }
+  }catch(err){$("formMessage").textContent=err.message;extraFiles.value="";extraFiles._compressedFiles=[];}
  });
  const file=row.querySelector('[data-field="image"]');
  file.addEventListener("change",async()=>{
@@ -120,7 +124,7 @@ productForm.addEventListener("submit",async e=>{
   }
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
-  const selectedImageCount=variants.filter(v=>v.imageExpected).length+rows.reduce((n,row)=>n+row.querySelector('[data-field="images"]').files.length,0);
+  const selectedImageCount=variants.filter(v=>v.imageExpected).length+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
   const saved=await api(endpoint,{method:editingId?"PUT":"POST",body:form});
   if(Number(saved.imagesSaved||0)!==selectedImageCount)throw new Error("Product details were saved, but the server could not confirm every selected photo. Please edit the product and retry the photo upload.");
   $("formMessage").textContent=selectedImageCount?"Product and photo saved successfully.":"Product saved successfully.";await loadProducts();
