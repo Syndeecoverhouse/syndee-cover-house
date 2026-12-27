@@ -493,7 +493,9 @@ function variantGallery(variant){
 function renderVariantGallery(){
  const image=document.getElementById("detailImage"),thumbs=document.getElementById("detailThumbnails");
  if(!image||!thumbs)return;
- currentGallery=selectedVariant?variantGallery(selectedVariant):availableVariants(selectedFamily).filter(v=>v.model===selectedModel).flatMap(variantGallery);
+ const variantPhotos=selectedVariant?variantGallery(selectedVariant):availableVariants(selectedFamily).filter(v=>v.model===selectedModel).flatMap(variantGallery);
+ const familyThumbnail=selectedFamily.thumbnail?[{url:selectedFamily.thumbnail,colour:"Product thumbnail",variantId:"family"}]:[];
+ currentGallery=[...familyThumbnail,...variantPhotos.filter(item=>item.url!==selectedFamily.thumbnail)];
  if(selectedGalleryIndex>=currentGallery.length)selectedGalleryIndex=0;
  if(currentGallery.length){
   image.src=currentGallery[selectedGalleryIndex].url;
