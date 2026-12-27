@@ -493,7 +493,7 @@ function variantGallery(variant){
 function renderVariantGallery(){
  const image=document.getElementById("detailImage"),thumbs=document.getElementById("detailThumbnails");
  if(!image||!thumbs)return;
- currentGallery=selectedVariant?variantGallery(selectedVariant):availableVariants(selectedFamily).filter(v=>v.model===document.getElementById("detailModel")?.value).flatMap(variantGallery);
+ currentGallery=selectedVariant?variantGallery(selectedVariant):availableVariants(selectedFamily).filter(v=>v.model===selectedModel).flatMap(variantGallery);
  if(selectedGalleryIndex>=currentGallery.length)selectedGalleryIndex=0;
  if(currentGallery.length){
   image.src=currentGallery[selectedGalleryIndex].url;
