@@ -50,17 +50,19 @@ function addVariantRow(v={}){
  });
  row.querySelector('[data-remove-variant]').addEventListener("click",()=>{row.remove();if(!$("variantRows").children.length)addVariantRow();});
  const extraFiles=row.querySelector('[data-field="images"]');
- extraFiles.addEventListener("change",async()=>{
+ extraFiles.addEventListener("change",()=>{
   const gallery=row.querySelector('[data-field="gallery"]');
   gallery.querySelectorAll(".gallery-new").forEach(el=>el.remove());
-  try{
-   extraFiles._compressedFiles=[];
-   for(const photo of [...extraFiles.files]){
-    const compressed=await compressImage(photo);extraFiles._compressedFiles.push(compressed);
-    const item=document.createElement("span");item.className="gallery-new";item.textContent=photo.name+" ✓";
-    gallery.appendChild(item);
-   }
-  }catch(err){$("formMessage").textContent=err.message;extraFiles.value="";extraFiles._compressedFiles=[];}
+  extraFiles._compressionPromise=(async()=>{
+   try{
+    extraFiles._compressedFiles=[];
+    for(const photo of [...extraFiles.files]){
+     const compressed=await compressImage(photo);extraFiles._compressedFiles.push(compressed);
+     const item=document.createElement("span");item.className="gallery-new";item.textContent=photo.name+" ✓";
+     gallery.appendChild(item);
+    }
+   }catch(err){$("formMessage").textContent=err.message;extraFiles.value="";extraFiles._compressedFiles=[];}
+  })();
  });
  const file=row.querySelector('[data-field="image"]');
  file.addEventListener("change",async()=>{
@@ -112,6 +114,7 @@ productForm.addEventListener("submit",async e=>{
    const colour=needsColour()?get("colour").value.trim():"";
    const imageInput=get("image");
    const file=imageInput._compressedFile||imageInput.files[0];
+   await get("images")._compressionPromise;
    const extraFiles=get("images")._compressedFiles||[...get("images").files];
    const removeGallery=[...row.querySelectorAll("[data-remove-gallery]:checked")].map(el=>el.dataset.removeGallery);
    const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour,
