@@ -79,6 +79,13 @@ async function ensureTables(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_store_variants_family ON store_product_variants(family_id)").run();
   try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN image BLOB").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN image_type TEXT").run(); } catch (_) {}
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_variant_gallery_images (
+    id TEXT PRIMARY KEY, variant_id TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
+    image BLOB NOT NULL, image_type TEXT NOT NULL DEFAULT 'image/jpeg',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (variant_id) REFERENCES store_product_variants(id)
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_variant_gallery_variant ON store_variant_gallery_images(variant_id,sort_order)").run();
 
   await db.prepare(`CREATE TABLE IF NOT EXISTS store_catalogue_migrations (
     version TEXT PRIMARY KEY,
@@ -140,18 +147,25 @@ async function ensureTables(db) {
 
 
 async function readFamilies(db, activeOnly=false) {
-  const [familyRows,variantRows,legacyImageRows] = await Promise.all([
+  const [familyRows,variantRows,legacyImageRows,galleryRows] = await Promise.all([
     db.prepare("SELECT id,data FROM store_product_families ORDER BY created_at DESC").all(),
     db.prepare("SELECT id,family_id,data,image FROM store_product_variants ORDER BY created_at ASC").all(),
-    db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all()
+    db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all(),
+    db.prepare("SELECT id,variant_id,sort_order FROM store_variant_gallery_images ORDER BY sort_order ASC,created_at ASC").all()
   ]);
   const legacyImageIds = new Set(legacyImageRows.results.map(row=>row.id));
+  const galleryByVariant = new Map();
+  for (const image of galleryRows.results) {
+    if (!galleryByVariant.has(image.variant_id)) galleryByVariant.set(image.variant_id,[]);
+    galleryByVariant.get(image.variant_id).push({id:image.id,url:"/api/variant-gallery-image/"+encodeURIComponent(image.id),primary:false});
+  }
   const byFamily = new Map();
   for (const row of variantRows.results) {
     const v = JSON.parse(row.data);
     v.image = v.legacyImage ? v.legacyImage : "";
     if (row.image) v.image = "/api/variant-image/" + encodeURIComponent(row.id);
     else if (v.imageProductId && legacyImageIds.has(v.imageProductId)) v.image = "/api/product-image/" + encodeURIComponent(v.imageProductId);
+    v.gallery = [...(v.image?[{id:"primary",url:v.image,primary:true}]:[]),...(galleryByVariant.get(row.id)||[])];
     if (!byFamily.has(row.family_id)) byFamily.set(row.family_id,[]);
     byFamily.get(row.family_id).push(v);
   }
@@ -222,10 +236,28 @@ async function saveFamily(db, form, existingId=null) {
       if(!saved || Number(saved.image_bytes)!==bytes.byteLength) throw new Error("The product details were received, but the photo could not be confirmed in storage. Please try a smaller JPG image.");
       if(file && typeof file.arrayBuffer==="function" && file.size) imagesSaved++;
     }
+    const removeIds=JSON.parse(String(form.get("removeGallery_"+i)||"[]"));
+    if(!Array.isArray(removeIds)) throw new Error("Gallery photo selection is invalid.");
+    for(const imageId of removeIds) await db.prepare("DELETE FROM store_variant_gallery_images WHERE id=? AND variant_id=?").bind(String(imageId),v.id).run();
+    const extraFiles=form.getAll("variantImages_"+i).filter(file=>file && typeof file.arrayBuffer==="function" && file.size);
+    const sortRow=await db.prepare("SELECT COALESCE(MAX(sort_order),0) AS max_order FROM store_variant_gallery_images WHERE variant_id=?").bind(v.id).first();
+    let sortOrder=Number(sortRow?.max_order||0);
+    for(const photo of extraFiles) {
+      if(photo.size>MAX_IMAGE_BYTES) throw new Error("A gallery photo is too large. Please use images under 1.2 MB each.");
+      if(!["image/jpeg","image/png","image/webp"].includes(photo.type)) throw new Error("Use JPG, PNG or WebP gallery photos.");
+      const photoBytes=await photo.arrayBuffer(),photoId=crypto.randomUUID();
+      await db.prepare("INSERT INTO store_variant_gallery_images (id,variant_id,sort_order,image,image_type) VALUES (?,?,?,?,?)").bind(photoId,v.id,++sortOrder,photoBytes,photo.type).run();
+      const check=await db.prepare("SELECT length(image) AS image_bytes FROM store_variant_gallery_images WHERE id=?").bind(photoId).first();
+      if(!check || Number(check.image_bytes)!==photoBytes.byteLength) throw new Error("A gallery photo could not be confirmed in storage. Please retry.");
+      imagesSaved++;
+    }
     keep.push(v.id);
   }
   const all=await db.prepare("SELECT id FROM store_product_variants WHERE family_id=?").bind(familyId).all();
-  for(const row of all.results) if(!keep.includes(row.id)) await db.prepare("DELETE FROM store_product_variants WHERE id=?").bind(row.id).run();
+  for(const row of all.results) if(!keep.includes(row.id)) {
+    await db.prepare("DELETE FROM store_variant_gallery_images WHERE variant_id=?").bind(row.id).run();
+    await db.prepare("DELETE FROM store_product_variants WHERE id=?").bind(row.id).run();
+  }
   return {id:familyId,imagesSaved};
 }
 
@@ -304,6 +336,12 @@ export default {
         if (url.pathname === "/api/products" && request.method === "GET") {
           return json({products:await readFamilies(env.DB,true)},200,{"Cache-Control":"no-store"});
         }
+        if (url.pathname.startsWith("/api/variant-gallery-image/") && request.method === "GET") {
+          const id=decodeURIComponent(url.pathname.slice("/api/variant-gallery-image/".length));
+          const row=await env.DB.prepare("SELECT image,image_type FROM store_variant_gallery_images WHERE id=?").bind(id).first();
+          if(!row?.image) return new Response("Not found",{status:404});
+          return new Response(new Uint8Array(row.image),{headers:{"Content-Type":row.image_type||"image/jpeg","Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"}});
+        }
         if (url.pathname.startsWith("/api/variant-image/") && request.method === "GET") {
           const id=decodeURIComponent(url.pathname.slice("/api/variant-image/".length));
           const row=await env.DB.prepare("SELECT image,image_type FROM store_product_variants WHERE id=?").bind(id).first();
@@ -330,6 +368,7 @@ export default {
           const existing=await env.DB.prepare("SELECT id,data FROM store_product_families WHERE id=?").bind(id).first();
           if(!existing) return json({error:"Product family not found."},404);
           if(request.method==="DELETE") {
+            await env.DB.prepare("DELETE FROM store_variant_gallery_images WHERE variant_id IN (SELECT id FROM store_product_variants WHERE family_id=?)").bind(id).run();
             await env.DB.prepare("DELETE FROM store_product_variants WHERE family_id=?").bind(id).run();
             await env.DB.prepare("DELETE FROM store_product_families WHERE id=?").bind(id).run();
             return json({ok:true});
