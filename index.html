@@ -535,6 +535,9 @@ function updateVariantSelection(){
 }
 function openDetails(product) {
  selectedFamily=product;
+ selectedColour=null;
+ selectedVariant=null;
+ selectedGalleryIndex=0;
  const options=availableVariants(product);
  const models=[...new Set(options.map(v=>v.model))];
  const first=options[0];
@@ -572,7 +575,7 @@ detailsContent.addEventListener("click",event=>{
 let galleryTouchStartX=null;
 detailsContent.addEventListener("touchstart",event=>{galleryTouchStartX=event.changedTouches[0]?.clientX??null;},{passive:true});
 detailsContent.addEventListener("touchend",event=>{
- if(galleryTouchStartX===null||!selectedVariant)return;
+ if(galleryTouchStartX===null||!selectedFamily)return;
  const delta=event.changedTouches[0].clientX-galleryTouchStartX;galleryTouchStartX=null;
  const total=currentGallery.length;
  if(total>1&&Math.abs(delta)>45){selectedGalleryIndex=(selectedGalleryIndex+(delta<0?1:-1)+total)%total;renderVariantGallery();}
