@@ -18,6 +18,9 @@ $("loginForm").addEventListener("submit",async e=>{e.preventDefault();const b=e.
 $("logoutButton").addEventListener("click",async()=>{try{await api("/api/admin/logout",{method:"POST"});}catch(_){}showLogin();});
 
 function needsColour(){return !["Screen Protectors","Camera Protectors"].includes($("productCategory").value);}
+function clearFamilyVideoPreview(){const video=$("familyVideoPreview");video.pause();video.removeAttribute("src");video.load();video.classList.add("hidden");}
+$("familyVideo").addEventListener("change",()=>{const input=$("familyVideo"),file=input.files[0];input._removeVideo=false;if(!file){clearFamilyVideoPreview();return;}if(file.type!=="video/mp4"){ $("formMessage").textContent="Please choose an MP4 video.";input.value="";return;}if(file.size>1500000){$("formMessage").textContent="Video is too large. Please use an MP4 video under 1.5 MB.";input.value="";return;}const video=$("familyVideoPreview");video.src=URL.createObjectURL(file);video.classList.remove("hidden");$("removeFamilyVideo").classList.add("hidden");});
+$("removeFamilyVideo").addEventListener("click",()=>{const input=$("familyVideo");input.value="";input._removeVideo=true;clearFamilyVideoPreview();$("removeFamilyVideo").classList.add("hidden");$("formMessage").textContent="Existing video will be removed when you save this product.";});
 $("familyThumbnail").addEventListener("change",async()=>{const input=$("familyThumbnail"),file=input.files[0];if(!file)return;try{const compressed=await compressImage(file);input._compressedFile=compressed;$("familyThumbnailPreview").src=URL.createObjectURL(compressed);$("familyThumbnailPreview").classList.remove("hidden");}catch(err){$("formMessage").textContent=err.message;input.value="";input._compressedFile=null;}});
 function updateVariantCategoryUI(){
  const colourRequired=needsColour();
@@ -33,7 +36,7 @@ function updateVariantCategoryUI(){
 function resetEditor(){
  editingId=null;productForm.reset();$("productId").value="";$("productActive").checked=true;
  $("editorTitle").textContent="Add a product family";$("saveButton").textContent="Save product family";$("formMessage").textContent="";
- $("variantRows").innerHTML="";$("familyThumbnail").value="";$("familyThumbnail")._compressedFile=null;$("familyThumbnailPreview").removeAttribute("src");$("familyThumbnailPreview").classList.add("hidden");addVariantRow();updateVariantCategoryUI();
+ $("variantRows").innerHTML="";$("familyThumbnail").value="";$("familyThumbnail")._compressedFile=null;$("familyThumbnailPreview").removeAttribute("src");$("familyThumbnailPreview").classList.add("hidden");$("familyVideo").value="";$("familyVideo")._removeVideo=false;clearFamilyVideoPreview();$("removeFamilyVideo").classList.add("hidden");addVariantRow();updateVariantCategoryUI();
 }
 function addVariantRow(v={}){
  const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);
@@ -82,6 +85,7 @@ function openEditor(p=null){
   $("productBrand").value=p.brand||"";$("productTag").value=p.tag||"";$("productDescription").value=p.description||"";
   $("productActive").checked=p.active!==false;$("variantRows").innerHTML="";
   const existingThumbnail=p.thumbnail||(p.variants||[]).find(v=>v.thumbnail)?.thumbnail;if(existingThumbnail){$("familyThumbnailPreview").src=existingThumbnail;$("familyThumbnailPreview").classList.remove("hidden");}
+  if(p.video){$("familyVideoPreview").src=p.video;$("familyVideoPreview").classList.remove("hidden");$("removeFamilyVideo").classList.remove("hidden");}
   (p.variants||[]).forEach(v=>addVariantRow(v));
  }
  $("editor").classList.remove("hidden");$("editor").scrollIntoView({behavior:"smooth",block:"start"});
@@ -133,12 +137,17 @@ productForm.addEventListener("submit",async e=>{
   const familyThumbnailFile=familyThumbnailInput._compressedFile||familyThumbnailInput.files[0];
   if(familyThumbnailFile)form.set("familyThumbnail",familyThumbnailFile,familyThumbnailFile.name);
   form.set("familyThumbnailExpected",familyThumbnailFile?"true":"false");
+  const familyVideoInput=$("familyVideo"),familyVideoFile=familyVideoInput.files[0];
+  if(familyVideoFile)form.set("familyVideo",familyVideoFile,familyVideoFile.name);
+  form.set("familyVideoExpected",familyVideoFile?"true":"false");
+  form.set("familyVideoRemove",familyVideoInput._removeVideo?"true":"false");
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
   const selectedImageCount=Number(Boolean(familyThumbnailFile))+variants.reduce((n,v)=>n+Number(v.imageExpected),0)+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
   const saved=await api(endpoint,{method:editingId?"PUT":"POST",body:form});
   if(Number(saved.imagesSaved||0)!==selectedImageCount)throw new Error("Product details were saved, but the server could not confirm every selected photo. Please edit the product and retry the photo upload.");
-  $("formMessage").textContent=selectedImageCount?"Product and photo saved successfully.":"Product saved successfully.";await loadProducts();
+  if(Number(saved.videosSaved||0)!==Number(Boolean(familyVideoFile)))throw new Error("Product details were saved, but the server could not confirm the selected video. Please edit the product and retry the video upload.");
+  $("formMessage").textContent=selectedImageCount||familyVideoFile?"Product, photos and video saved successfully.":"Product saved successfully.";await loadProducts();
   setTimeout(()=>{$("editor").classList.add("hidden");resetEditor();},500);
  }catch(err){$("formMessage").textContent=err.message;}finally{button.disabled=false;}
 });
