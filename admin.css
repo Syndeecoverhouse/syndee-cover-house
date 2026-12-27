@@ -22,3 +22,5 @@
 .gallery-existing span{display:flex;align-items:center;gap:4px}
 .gallery-new{font-size:10px;padding:5px 8px;background:var(--soft);border-radius:4px}
 .variant-photo small{display:block;color:var(--muted);font-size:10px;margin-top:5px}
+
+.family-thumbnail-field{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:start;gap:8px 18px;margin:22px 0 10px;padding:16px;border:1px solid var(--line);background:#fbfaf8}.family-thumbnail-field label{font-size:12px;font-weight:600}.family-thumbnail-field input{display:block;margin-top:8px;font:12px 'DM Sans',Arial,sans-serif}.family-thumbnail-field .image-preview{grid-column:2;grid-row:1/3;margin:0;max-width:130px;max-height:130px}.family-thumbnail-field small{grid-column:1;color:var(--muted);font-size:10px;line-height:1.6}@media(max-width:520px){.family-thumbnail-field{grid-template-columns:1fr}.family-thumbnail-field .image-preview{grid-column:1;grid-row:auto}}
