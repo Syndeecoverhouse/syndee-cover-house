@@ -546,6 +546,14 @@ detailsContent.addEventListener("click",event=>{
  if(!event.target.closest(".details-add")||!selectedFamily||!selectedVariant)return;
  window.dispatchEvent(new CustomEvent("syndee-add-variant",{detail:{family:selectedFamily,variant:selectedVariant}}));closeDetails();
 });
+let galleryTouchStartX=null;
+detailsContent.addEventListener("touchstart",event=>{galleryTouchStartX=event.changedTouches[0]?.clientX??null;},{passive:true});
+detailsContent.addEventListener("touchend",event=>{
+ if(galleryTouchStartX===null||!selectedVariant)return;
+ const delta=event.changedTouches[0].clientX-galleryTouchStartX;galleryTouchStartX=null;
+ const total=(selectedVariant.gallery||[]).length||(selectedVariant.image?1:0);
+ if(total>1&&Math.abs(delta)>45){selectedGalleryIndex=(selectedGalleryIndex+(delta<0?1:-1)+total)%total;renderVariantGallery();}
+},{passive:true});
 document.getElementById("closeProductDetails")
 .addEventListener("click", closeDetails);
 
