@@ -112,6 +112,8 @@ productForm.addEventListener("submit",async e=>{
    const colour=needsColour()?get("colour").value.trim():"";
    const imageInput=get("image");
    const file=imageInput._compressedFile||imageInput.files[0];
+   const extraFiles=get("images")._compressedFiles||[...get("images").files];
+   const removeGallery=[...row.querySelectorAll("[data-remove-gallery]:checked")].map(el=>el.dataset.removeGallery);
    const variant={id:get("id").value||undefined,model:get("model").value.trim(),colour,
     price:get("price").value,regularPrice:get("regularPrice").value,stock:stock===""?null:Number(stock),
     sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||"",imageExpected:Boolean(file)};
