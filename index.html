@@ -566,7 +566,7 @@ window.addEventListener("syndee-open-product",event=>{
 detailsContent.addEventListener("click",event=>{
  const colour=event.target.closest("[data-select-colour]");
  const step=event.target.closest("[data-gallery-step]"),thumb=event.target.closest("[data-gallery-index]");
- if(colour){selectedColour=colour.dataset.selectColour;updateVariantSelection();return;}
+ if(colour){const clickedColour=colour.dataset.selectColour;selectedColour=selectedColour===clickedColour?null:clickedColour;updateVariantSelection();return;}
  if(step){const total=currentGallery.length;if(total>1){selectedGalleryIndex=(selectedGalleryIndex+Number(step.dataset.galleryStep)+total)%total;renderVariantGallery();}return;}
  if(thumb){selectedGalleryIndex=Number(thumb.dataset.galleryIndex);renderVariantGallery();return;}
  if(!event.target.closest(".details-add")||!selectedFamily||!selectedVariant)return;
