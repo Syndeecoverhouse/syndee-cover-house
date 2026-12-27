@@ -254,7 +254,10 @@ async function saveFamily(db, form, existingId=null) {
     keep.push(v.id);
   }
   const all=await db.prepare("SELECT id FROM store_product_variants WHERE family_id=?").bind(familyId).all();
-  for(const row of all.results) if(!keep.includes(row.id)) await db.prepare("DELETE FROM store_product_variants WHERE id=?").bind(row.id).run();
+  for(const row of all.results) if(!keep.includes(row.id)) {
+    await db.prepare("DELETE FROM store_variant_gallery_images WHERE variant_id=?").bind(row.id).run();
+    await db.prepare("DELETE FROM store_product_variants WHERE id=?").bind(row.id).run();
+  }
   return {id:familyId,imagesSaved};
 }
 
