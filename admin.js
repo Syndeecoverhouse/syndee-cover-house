@@ -42,7 +42,22 @@ function addVariantRow(v={}){
  const active=row.querySelector('[data-field="active"]');active.checked=v.active!==false;
  const preview=row.querySelector('[data-field="preview"]');
  if(v.image){preview.src=v.image;preview.classList.remove("hidden");}
+ const gallery=row.querySelector('[data-field="gallery"]');
+ (v.gallery||[]).filter(photo=>!photo.primary).forEach(photo=>{
+  const item=document.createElement("label");item.className="gallery-existing";
+  item.innerHTML='<img src="'+esc(photo.url)+'" alt="Additional product photo"><span><input type="checkbox" data-remove-gallery="'+esc(photo.id)+'"> Remove</span>';
+  gallery.appendChild(item);
+ });
  row.querySelector('[data-remove-variant]').addEventListener("click",()=>{row.remove();if(!$("variantRows").children.length)addVariantRow();});
+ const extraFiles=row.querySelector('[data-field="images"]');
+ extraFiles.addEventListener("change",()=>{
+  const gallery=row.querySelector('[data-field="gallery"]');
+  gallery.querySelectorAll(".gallery-new").forEach(el=>el.remove());
+  [...extraFiles.files].forEach(photo=>{
+   const item=document.createElement("span");item.className="gallery-new";item.textContent=photo.name;
+   gallery.appendChild(item);
+  });
+ });
  const file=row.querySelector('[data-field="image"]');
  file.addEventListener("change",async()=>{
   const f=file.files[0];if(!f)return;
@@ -100,10 +115,12 @@ productForm.addEventListener("submit",async e=>{
    if(needsColour()&&!variant.colour)throw new Error("Every phone cover variant needs a colour.");
    variants.push(variant);
    if(file)form.set("variantImage_"+i,file,file.name);
+   extraFiles.forEach(photo=>form.append("variantImages_"+i,photo,photo.name));
+   form.set("removeGallery_"+i,JSON.stringify(removeGallery));
   }
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
-  const selectedImageCount=variants.filter(v=>v.imageExpected).length;
+  const selectedImageCount=variants.filter(v=>v.imageExpected).length+rows.reduce((n,row)=>n+row.querySelector('[data-field="images"]').files.length,0);
   const saved=await api(endpoint,{method:editingId?"PUT":"POST",body:form});
   if(Number(saved.imagesSaved||0)!==selectedImageCount)throw new Error("Product details were saved, but the server could not confirm every selected photo. Please edit the product and retry the photo upload.");
   $("formMessage").textContent=selectedImageCount?"Product and photo saved successfully.":"Product saved successfully.";await loadProducts();
