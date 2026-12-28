@@ -1,7 +1,7 @@
 const COOKIE_NAME = "syndee_admin";
 const SESSION_SECONDS = 60 * 60 * 12;
 const MAX_IMAGE_BYTES = 1_200_000;
-const MAX_VIDEO_BYTES = 1_500_000;
+const MAX_VIDEO_BYTES = 10 * 1024 * 1024;
 
 const LEGACY_PRODUCTS = [
   {id:"vivo-metal-stand-white",name:"Premium Metal Stand Cover",category:"Phone Covers",brand:"Vivo",price:850,regularPrice:1150,models:["Vivo X100 Series","Vivo X200 Series","Vivo X300 Series"],colours:["White"],tag:"Special Offer",description:"",active:true,legacyImage:"images/products/vivo/vivo-x100-x200-x300-premium-metal-stand-white.jpg"},
@@ -241,7 +241,7 @@ async function saveFamily(db, form, existingId=null) {
   if(videoExpected&&(!videoFile||typeof videoFile.arrayBuffer!=="function"||!videoFile.size)) throw new Error("The selected product video did not reach the server. Please choose it again and retry.");
   let videoBytes=null,videoType=null;
   if(videoFile&&typeof videoFile.arrayBuffer==="function"&&videoFile.size){
-    if(videoFile.size>MAX_VIDEO_BYTES) throw new Error("Product video is too large. Please use an MP4 video under 1.5 MB.");
+    if(videoFile.size>MAX_VIDEO_BYTES) throw new Error("Product video is too large. Please use an MP4 video no larger than 10 MB.");
     if(videoFile.type!=="video/mp4") throw new Error("Please use an MP4 video.");
     videoBytes=await videoFile.arrayBuffer();videoType="video/mp4";
   } else if(!removeVideo&&oldFamilyImage?.video){videoBytes=oldFamilyImage.video;videoType=oldFamilyImage.video_type;}
