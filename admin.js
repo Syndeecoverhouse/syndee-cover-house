@@ -25,7 +25,39 @@ function enableVideoFrameCapture(){const video=$("familyVideoPreview");$("captur
 $("familyVideoPreview").addEventListener("loadedmetadata",enableVideoFrameCapture);
 $("familyVideoPreview").addEventListener("seeked",enableVideoFrameCapture);
 $("familyVideo").addEventListener("change",()=>{const input=$("familyVideo"),file=input.files[0];input._removeVideo=false;capturedVideoPoster=null;clearVideoPosterPreview();if(!file){clearFamilyVideoPreview();return;}if(file.type!=="video/mp4"){ $("formMessage").textContent="Please choose an MP4 video.";input.value="";return;}if(file.size>10*1024*1024){$("formMessage").textContent="Video is too large. Please use an MP4 video no larger than 10 MB.";input.value="";return;}const video=$("familyVideoPreview");video.src=URL.createObjectURL(file);video.classList.remove("hidden");$("removeFamilyVideo").classList.add("hidden");$("videoFrameHelp").textContent="Play or scrub the video to the moment you like, pause, then capture that frame.";});
-$("captureVideoFrame").addEventListener("click",()=>{const video=$("familyVideoPreview");if(!video.videoWidth||!video.videoHeight){$("formMessage").textContent="Wait until the video is ready, then choose a frame.";return;}const scale=Math.min(1,1280/video.videoWidth);const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));const context=canvas.getContext("2d");context.drawImage(video,0,0,canvas.width,canvas.height);canvas.toBlob(blob=>{if(!blob){$("formMessage").textContent="Could not capture this frame. Please try another moment.";return;}capturedVideoPoster=new File([blob],"video-thumbnail.jpg",{type:"image/jpeg"});$("familyVideoPosterPreview").src=URL.createObjectURL(blob);$("familyVideoPosterPreview").classList.remove("hidden");$("videoFrameHelp").textContent="Thumbnail selected. You can move to another frame and capture again."; $("formMessage").textContent="Video thumbnail frame captured.";}, "image/jpeg",0.88);});
+$("captureVideoFrame").addEventListener("click",async()=>{
+ const video=$("familyVideoPreview"),button=$("captureVideoFrame");
+ button.disabled=true;$("formMessage").textContent="Preparing the selected video frame…";
+ try{
+  if(!video.videoWidth||!video.videoHeight||video.readyState<2){
+   await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error("The video frame is not ready yet. Play the video briefly, pause on the frame you want, and try again.")),10000);
+    video.addEventListener("loadeddata",()=>{clearTimeout(timer);resolve();},{once:true});
+    video.addEventListener("error",()=>{clearTimeout(timer);reject(new Error("The video could not be decoded. Please choose another MP4 file."));},{once:true});
+   });
+  }
+  if(video.requestVideoFrameCallback){await new Promise(resolve=>video.requestVideoFrameCallback(()=>resolve()));}
+  else{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}
+  if(!video.videoWidth||!video.videoHeight)throw new Error("No video frame is available yet. Play the video briefly, pause, and try again.");
+  const scale=Math.min(1,1280/video.videoWidth),canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+  const context=canvas.getContext("2d");
+  if(!context)throw new Error("Your browser could not prepare the thumbnail. Please reload the admin page and try again.");
+  context.drawImage(video,0,0,canvas.width,canvas.height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.88));
+  if(!blob)throw new Error("The browser could not create the thumbnail image. Please try another frame.");
+  capturedVideoPoster=new File([blob],"video-thumbnail.jpg",{type:"image/jpeg"});
+  const preview=$("familyVideoPosterPreview");
+  if(preview._objectUrl)URL.revokeObjectURL(preview._objectUrl);
+  preview._objectUrl=URL.createObjectURL(blob);preview.src=preview._objectUrl;preview.classList.remove("hidden");
+  $("videoFrameHelp").textContent="Thumbnail selected. You can move to another frame and capture again.";
+  $("formMessage").textContent="Video thumbnail frame captured successfully.";
+ }catch(error){
+  $("formMessage").textContent=error.message||"Could not capture this frame. Please try another moment.";
+ }finally{
+  button.disabled=!(video.videoWidth&&video.videoHeight);
+ }
+});
 $("removeFamilyVideo").addEventListener("click",()=>{const input=$("familyVideo");input.value="";input._removeVideo=true;capturedVideoPoster=null;clearFamilyVideoPreview();clearVideoPosterPreview();$("removeFamilyVideo").classList.add("hidden");$("formMessage").textContent="Existing video and its thumbnail will be removed when you save this product.";});
 $("familyThumbnail").addEventListener("change",async()=>{const input=$("familyThumbnail"),file=input.files[0];if(!file)return;try{const compressed=await compressImage(file);input._compressedFile=compressed;$("familyThumbnailPreview").src=URL.createObjectURL(compressed);$("familyThumbnailPreview").classList.remove("hidden");}catch(err){$("formMessage").textContent=err.message;input.value="";input._compressedFile=null;}});
 function updateVariantCategoryUI(){
