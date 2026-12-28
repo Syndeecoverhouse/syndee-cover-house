@@ -133,6 +133,22 @@ $("addVariantButton").addEventListener("click",()=>addVariantRow());
 $("cancelEdit").addEventListener("click",()=>$("editor").classList.add("hidden"));
 $("cancelEditBottom").addEventListener("click",()=>$("editor").classList.add("hidden"));
 
+async function uploadVideoToImageKit(file){
+ const auth=await api("/api/admin/imagekit-auth");
+ const body=new FormData();
+ body.set("file",file,file.name);
+ body.set("fileName","syndee-product-video-"+Date.now()+".mp4");
+ body.set("publicKey",auth.publicKey);
+ body.set("token",auth.token);
+ body.set("expire",String(auth.expire));
+ body.set("signature",auth.signature);
+ body.set("useUniqueFileName","true");
+ body.set("folder","syndee-cover-house/videos");
+ const response=await fetch("https://upload.imagekit.io/api/v1/files/upload",{method:"POST",body});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok||!result.url||!result.fileId)throw new Error(result.message||result.help||"ImageKit could not upload the product video. Please try again.");
+ return {url:result.url,fileId:result.fileId};
+}
 async function compressImage(file){
  if(!file.type.startsWith("image/"))throw new Error("Please choose an image.");
  const image=await createImageBitmap(file),maxSide=1400,scale=Math.min(1,maxSide/Math.max(image.width,image.height));
@@ -175,11 +191,17 @@ productForm.addEventListener("submit",async e=>{
   if(familyThumbnailFile)form.set("familyThumbnail",familyThumbnailFile,familyThumbnailFile.name);
   form.set("familyThumbnailExpected",familyThumbnailFile?"true":"false");
   const familyVideoInput=$("familyVideo"),familyVideoFile=familyVideoInput.files[0];
-  if(familyVideoFile)form.set("familyVideo",familyVideoFile,familyVideoFile.name);
   form.set("familyVideoExpected",familyVideoFile?"true":"false");
   form.set("familyVideoRemove",familyVideoInput._removeVideo?"true":"false");
   if(capturedVideoPoster)form.set("familyVideoPoster",capturedVideoPoster,capturedVideoPoster.name);
   form.set("familyVideoPosterExpected",capturedVideoPoster?"true":"false");
+  if(familyVideoFile){
+   if(!capturedVideoPoster)throw new Error("Please capture a frame for the video thumbnail before saving.");
+   $("formMessage").textContent="Uploading product video securely to ImageKit…";
+   const uploaded=await uploadVideoToImageKit(familyVideoFile);
+   form.set("familyVideoUrl",uploaded.url);
+   form.set("familyVideoFileId",uploaded.fileId);
+  }
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
   const selectedImageCount=Number(Boolean(familyThumbnailFile))+variants.reduce((n,v)=>n+Number(v.imageExpected),0)+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
