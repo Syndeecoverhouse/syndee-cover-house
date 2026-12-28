@@ -81,6 +81,8 @@ async function ensureTables(db) {
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN thumbnail_type TEXT").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video BLOB").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video_type TEXT").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video_poster BLOB").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video_poster_type TEXT").run(); } catch (_) {}
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_store_variants_family ON store_product_variants(family_id)").run();
   try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN image BLOB").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_variants ADD COLUMN image_type TEXT").run(); } catch (_) {}
@@ -155,7 +157,7 @@ async function ensureTables(db) {
 
 async function readFamilies(db, activeOnly=false) {
   const [familyRows,variantRows,legacyImageRows,galleryRows] = await Promise.all([
-    db.prepare("SELECT id,data,thumbnail,thumbnail_type,video FROM store_product_families ORDER BY created_at DESC").all(),
+    db.prepare("SELECT id,data,thumbnail,thumbnail_type,video,video_poster FROM store_product_families ORDER BY created_at DESC").all(),
     db.prepare("SELECT id,family_id,data,image,thumbnail FROM store_product_variants ORDER BY created_at ASC").all(),
     db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all(),
     db.prepare("SELECT id,variant_id,sort_order FROM store_variant_gallery_images ORDER BY sort_order ASC,created_at ASC").all()
@@ -183,7 +185,8 @@ async function readFamilies(db, activeOnly=false) {
     const models = [...new Set(variants.map(v=>v.model))];
     const thumbnail=row.thumbnail?"/api/family-thumbnail-image/"+encodeURIComponent(row.id):"";
     const video=row.video?"/api/family-video/"+encodeURIComponent(row.id):"";
-    return {...family,thumbnail,video,models,variants};
+    const videoPoster=row.video_poster?"/api/family-video-poster/"+encodeURIComponent(row.id):"";
+    return {...family,thumbnail,video,videoPoster,models,variants};
   }).filter(f=>!activeOnly || f.active !== false);
 }
 
@@ -218,7 +221,7 @@ async function saveFamily(db, form, existingId=null) {
   const brand=String(form.get("brand")||"").trim();
   if(!name||!category||!brand) throw new Error("Product name, category and brand are required.");
   const familyId=existingId || "family-"+crypto.randomUUID();
-  const existing=existingId ? await db.prepare("SELECT data,video,video_type FROM store_product_families WHERE id=?").bind(existingId).first() : null;
+  const existing=existingId ? await db.prepare("SELECT data,video,video_type,video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(existingId).first() : null;
   if(existingId && !existing) throw new Error("Product family not found.");
   const previous=existing ? JSON.parse(existing.data) : {};
   const active=String(form.get("active") ?? (previous.active===false?"false":"true"))==="true";
@@ -233,23 +236,35 @@ async function saveFamily(db, form, existingId=null) {
     if(!["image/jpeg","image/png","image/webp"].includes(thumbnailFile.type)) throw new Error("Use JPG, PNG or WebP for the product thumbnail.");
     thumbnailBytes=await thumbnailFile.arrayBuffer();thumbnailType=thumbnailFile.type;
   }
-  const oldFamilyImage=await db.prepare("SELECT thumbnail,thumbnail_type,video,video_type FROM store_product_families WHERE id=?").bind(familyId).first();
+  const oldFamilyImage=await db.prepare("SELECT thumbnail,thumbnail_type,video,video_type,video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(familyId).first();
   if(!thumbnailBytes&&oldFamilyImage?.thumbnail){thumbnailBytes=oldFamilyImage.thumbnail;thumbnailType=oldFamilyImage.thumbnail_type;}
   const videoFile=form.get("familyVideo");
   const videoExpected=String(form.get("familyVideoExpected")||"false")==="true";
   const removeVideo=String(form.get("familyVideoRemove")||"false")==="true";
+  const posterFile=form.get("familyVideoPoster");
+  const posterExpected=String(form.get("familyVideoPosterExpected")||"false")==="true";
   if(videoExpected&&(!videoFile||typeof videoFile.arrayBuffer!=="function"||!videoFile.size)) throw new Error("The selected product video did not reach the server. Please choose it again and retry.");
+  if(posterExpected&&(!posterFile||typeof posterFile.arrayBuffer!=="function"||!posterFile.size)) throw new Error("The selected video thumbnail did not reach the server. Please capture the frame again and retry.");
   let videoBytes=null,videoType=null;
   if(videoFile&&typeof videoFile.arrayBuffer==="function"&&videoFile.size){
     if(videoFile.size>MAX_VIDEO_BYTES) throw new Error("Product video is too large. Please use an MP4 video no larger than 10 MB.");
     if(videoFile.type!=="video/mp4") throw new Error("Please use an MP4 video.");
     videoBytes=await videoFile.arrayBuffer();videoType="video/mp4";
   } else if(!removeVideo&&oldFamilyImage?.video){videoBytes=oldFamilyImage.video;videoType=oldFamilyImage.video_type;}
-  await db.prepare("INSERT INTO store_product_families (id,data,thumbnail,thumbnail_type,video,video_type,updated_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET data=excluded.data,thumbnail=COALESCE(excluded.thumbnail,store_product_families.thumbnail),thumbnail_type=COALESCE(excluded.thumbnail_type,store_product_families.thumbnail_type),video=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video,store_product_families.video) END,video_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_type,store_product_families.video_type) END,updated_at=CURRENT_TIMESTAMP").bind(familyId,JSON.stringify(family),thumbnailBytes,thumbnailType,videoBytes,videoType,removeVideo?1:0,removeVideo?1:0).run();
+  let posterBytes=null,posterType=null;
+  if(posterFile&&typeof posterFile.arrayBuffer==="function"&&posterFile.size){
+    if(posterFile.size>MAX_IMAGE_BYTES) throw new Error("Video thumbnail is too large. Please capture a smaller frame.");
+    if(!["image/jpeg","image/png","image/webp"].includes(posterFile.type)) throw new Error("Video thumbnail must be JPG, PNG or WebP.");
+    posterBytes=await posterFile.arrayBuffer();posterType=posterFile.type;
+  } else if(!videoFile&&!removeVideo&&oldFamilyImage?.video_poster){posterBytes=oldFamilyImage.video_poster;posterType=oldFamilyImage.video_poster_type;}
+  if(videoBytes&&!posterBytes) throw new Error("Please scrub to a good moment in the video and click Capture this frame for the video thumbnail.");
+  await db.prepare("INSERT INTO store_product_families (id,data,thumbnail,thumbnail_type,video,video_type,video_poster,video_poster_type,updated_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET data=excluded.data,thumbnail=COALESCE(excluded.thumbnail,store_product_families.thumbnail),thumbnail_type=COALESCE(excluded.thumbnail_type,store_product_families.thumbnail_type),video=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video,store_product_families.video) END,video_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_type,store_product_families.video_type) END,video_poster=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_poster,store_product_families.video_poster) END,video_poster_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_poster_type,store_product_families.video_poster_type) END,updated_at=CURRENT_TIMESTAMP").bind(familyId,JSON.stringify(family),thumbnailBytes,thumbnailType,videoBytes,videoType,posterBytes,posterType,removeVideo?1:0,removeVideo?1:0,removeVideo?1:0,removeVideo?1:0).run();
   const keep=[];
   let imagesSaved=thumbnailFile&&typeof thumbnailFile.arrayBuffer==="function"&&thumbnailFile.size?1:0;
   let videosSaved=videoFile&&typeof videoFile.arrayBuffer==="function"&&videoFile.size?1:0;
+  let videoPostersSaved=posterFile&&typeof posterFile.arrayBuffer==="function"&&posterFile.size?1:0;
   if(videoBytes){const saved=await db.prepare("SELECT length(video) AS video_bytes FROM store_product_families WHERE id=?").bind(familyId).first();if(!saved||Number(saved.video_bytes)!==videoBytes.byteLength)throw new Error("The product video could not be confirmed in storage. Please try again.");}
+  if(posterBytes){const saved=await db.prepare("SELECT length(video_poster) AS poster_bytes FROM store_product_families WHERE id=?").bind(familyId).first();if(!saved||Number(saved.poster_bytes)!==posterBytes.byteLength)throw new Error("The video thumbnail could not be confirmed in storage. Please try again.");}
   if(thumbnailBytes){const saved=await db.prepare("SELECT length(thumbnail) AS image_bytes FROM store_product_families WHERE id=?").bind(familyId).first();if(!saved||Number(saved.image_bytes)!==thumbnailBytes.byteLength)throw new Error("The product thumbnail could not be confirmed in storage. Please try again.");}
   for(let i=0;i<variants.length;i++){
     const v=variants[i];
@@ -305,7 +320,7 @@ async function saveFamily(db, form, existingId=null) {
     await db.prepare("DELETE FROM store_variant_gallery_images WHERE variant_id=?").bind(row.id).run();
     await db.prepare("DELETE FROM store_product_variants WHERE id=?").bind(row.id).run();
   }
-  return {id:familyId,imagesSaved,videosSaved};
+  return {id:familyId,imagesSaved,videosSaved,videoPostersSaved};
 }
 
 function publicProduct(row) {
@@ -394,6 +409,12 @@ export default {
           const row=await env.DB.prepare("SELECT video,video_type FROM store_product_families WHERE id=?").bind(id).first();
           if(!row?.video) return new Response("Not found",{status:404});
           return new Response(new Uint8Array(row.video),{headers:{"Content-Type":row.video_type||"video/mp4","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+        }
+        if (url.pathname.startsWith("/api/family-video-poster/") && request.method === "GET") {
+          const id=decodeURIComponent(url.pathname.slice("/api/family-video-poster/".length));
+          const row=await env.DB.prepare("SELECT video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(id).first();
+          if(!row?.video_poster) return new Response("Not found",{status:404});
+          return new Response(new Uint8Array(row.video_poster),{headers:{"Content-Type":row.video_poster_type||"image/jpeg","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
         }
         if (url.pathname.startsWith("/api/family-thumbnail-image/") && request.method === "GET") {
           const id=decodeURIComponent(url.pathname.slice("/api/family-thumbnail-image/".length));

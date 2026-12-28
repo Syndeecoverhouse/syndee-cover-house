@@ -496,15 +496,15 @@ function renderVariantGallery(){
  const variantPhotos=selectedVariant?variantGallery(selectedVariant):availableVariants(selectedFamily).filter(v=>v.model===selectedModel).flatMap(variantGallery);
  const familyThumbnail=selectedFamily.thumbnail?[{url:selectedFamily.thumbnail,colour:"Product thumbnail",variantId:"family"}]:[];
  currentGallery=[...familyThumbnail,...variantPhotos.filter(item=>item.url!==selectedFamily.thumbnail)];
- if(selectedFamily.video)currentGallery.push({url:selectedFamily.video,type:"video",colour:"Product video",variantId:"family-video"});
+ if(selectedFamily.video)currentGallery.push({url:selectedFamily.video,poster:selectedFamily.videoPoster||"",type:"video",colour:"Product video",variantId:"family-video"});
  if(selectedGalleryIndex>=currentGallery.length)selectedGalleryIndex=0;
  const activeItem=currentGallery[selectedGalleryIndex];
  if(activeItem){
-  if(activeItem.type==="video")media.innerHTML='<video src="'+escapeHTML(activeItem.url)+'" controls playsinline preload="metadata" aria-label="'+escapeHTML(selectedFamily.name+' product video')+'"></video>';
+  if(activeItem.type==="video")media.innerHTML='<video src="'+escapeHTML(activeItem.url)+'" poster="'+escapeHTML(activeItem.poster||"")+'" controls playsinline preload="metadata" aria-label="'+escapeHTML(selectedFamily.name+' product video')+'"></video>';
   else media.innerHTML='<img src="'+escapeHTML(activeItem.url)+'" alt="'+escapeHTML(selectedFamily.name+' - '+(activeItem.colour||'')+' - photo '+(selectedGalleryIndex+1))+'">';
  }else media.innerHTML="";
  thumbs.innerHTML=currentGallery.map((item,index)=>item.type==="video"
-  ?'<button type="button" data-gallery-index="'+index+'" class="'+(index===selectedGalleryIndex?"active":"")+'" aria-label="Play product video">▶<span class="gallery-photo-colour">Video</span></button>'
+   ?'<button type="button" data-gallery-index="'+index+'" class="'+(index===selectedGalleryIndex?"active":"")+'" aria-label="Play product video">'+(item.poster?'<img src="'+escapeHTML(item.poster)+'" alt="">':'▶')+'<span class="gallery-photo-colour">Video</span></button>'
   :'<button type="button" data-gallery-index="'+index+'" class="'+(index===selectedGalleryIndex?"active":"")+'" aria-label="View '+escapeHTML(item.colour||"product")+' photo '+(index+1)+'"><img src="'+escapeHTML(item.url)+'" alt=""><span class="gallery-photo-colour">'+escapeHTML(item.colour||"")+'</span></button>').join("");
  const prev=document.querySelector(".gallery-arrow.prev"),next=document.querySelector(".gallery-arrow.next");
  if(prev)prev.hidden=currentGallery.length<2;if(next)next.hidden=currentGallery.length<2;
