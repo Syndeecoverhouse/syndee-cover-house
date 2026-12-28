@@ -36,8 +36,7 @@ $("captureVideoFrame").addEventListener("click",async()=>{
     video.addEventListener("error",()=>{clearTimeout(timer);reject(new Error("The video could not be decoded. Please choose another MP4 file."));},{once:true});
    });
   }
-  if(video.requestVideoFrameCallback){await new Promise(resolve=>video.requestVideoFrameCallback(()=>resolve()));}
-  else{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   if(!video.videoWidth||!video.videoHeight)throw new Error("No video frame is available yet. Play the video briefly, pause, and try again.");
   const scale=Math.min(1,1280/video.videoWidth),canvas=document.createElement("canvas");
   canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
