@@ -320,7 +320,7 @@ async function saveFamily(db, form, existingId=null) {
     await db.prepare("DELETE FROM store_variant_gallery_images WHERE variant_id=?").bind(row.id).run();
     await db.prepare("DELETE FROM store_product_variants WHERE id=?").bind(row.id).run();
   }
-  return {id:familyId,imagesSaved,videosSaved};
+  return {id:familyId,imagesSaved,videosSaved,videoPostersSaved};
 }
 
 function publicProduct(row) {
