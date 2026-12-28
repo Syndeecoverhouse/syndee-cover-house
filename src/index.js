@@ -28,6 +28,11 @@ async function sign(value, secret) {
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value)));
   return btoa(String.fromCharCode(...sig)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
+async function imageKitSignature(value, secret) {
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-1"},false,["sign"]);
+  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value)));
+  return [...signature].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+}
 async function validSession(request, env) {
   if (!env.ADMIN_PASSWORD || !env.ADMIN_SESSION_SECRET) return false;
   const cookie = request.headers.get("Cookie") || "";
@@ -80,6 +85,8 @@ async function ensureTables(db) {
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN thumbnail BLOB").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN thumbnail_type TEXT").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video BLOB").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video_url TEXT").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video_file_id TEXT").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video_type TEXT").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video_poster BLOB").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE store_product_families ADD COLUMN video_poster_type TEXT").run(); } catch (_) {}
@@ -157,7 +164,7 @@ async function ensureTables(db) {
 
 async function readFamilies(db, activeOnly=false) {
   const [familyRows,variantRows,legacyImageRows,galleryRows] = await Promise.all([
-    db.prepare("SELECT id,data,thumbnail,thumbnail_type,video,video_poster FROM store_product_families ORDER BY created_at DESC").all(),
+    db.prepare("SELECT id,data,thumbnail,thumbnail_type,video,video_url,video_poster FROM store_product_families ORDER BY created_at DESC").all(),
     db.prepare("SELECT id,family_id,data,image,thumbnail FROM store_product_variants ORDER BY created_at ASC").all(),
     db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all(),
     db.prepare("SELECT id,variant_id,sort_order FROM store_variant_gallery_images ORDER BY sort_order ASC,created_at ASC").all()
@@ -184,7 +191,7 @@ async function readFamilies(db, activeOnly=false) {
     const variants = byFamily.get(row.id) || [];
     const models = [...new Set(variants.map(v=>v.model))];
     const thumbnail=row.thumbnail?"/api/family-thumbnail-image/"+encodeURIComponent(row.id):"";
-    const video=row.video?"/api/family-video/"+encodeURIComponent(row.id):"";
+    const video=row.video_url || (row.video?"/api/family-video/"+encodeURIComponent(row.id):"");
     const videoPoster=row.video_poster?"/api/family-video-poster/"+encodeURIComponent(row.id):"";
     return {...family,thumbnail,video,videoPoster,models,variants};
   }).filter(f=>!activeOnly || f.active !== false);
@@ -221,7 +228,7 @@ async function saveFamily(db, form, existingId=null) {
   const brand=String(form.get("brand")||"").trim();
   if(!name||!category||!brand) throw new Error("Product name, category and brand are required.");
   const familyId=existingId || "family-"+crypto.randomUUID();
-  const existing=existingId ? await db.prepare("SELECT data,video,video_type,video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(existingId).first() : null;
+  const existing=existingId ? await db.prepare("SELECT data,video,video_type,video_url,video_file_id,video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(existingId).first() : null;
   if(existingId && !existing) throw new Error("Product family not found.");
   const previous=existing ? JSON.parse(existing.data) : {};
   const active=String(form.get("active") ?? (previous.active===false?"false":"true"))==="true";
@@ -236,34 +243,37 @@ async function saveFamily(db, form, existingId=null) {
     if(!["image/jpeg","image/png","image/webp"].includes(thumbnailFile.type)) throw new Error("Use JPG, PNG or WebP for the product thumbnail.");
     thumbnailBytes=await thumbnailFile.arrayBuffer();thumbnailType=thumbnailFile.type;
   }
-  const oldFamilyImage=await db.prepare("SELECT thumbnail,thumbnail_type,video,video_type,video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(familyId).first();
+  const oldFamilyImage=await db.prepare("SELECT thumbnail,thumbnail_type,video,video_type,video_url,video_file_id,video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(familyId).first();
   if(!thumbnailBytes&&oldFamilyImage?.thumbnail){thumbnailBytes=oldFamilyImage.thumbnail;thumbnailType=oldFamilyImage.thumbnail_type;}
-  const videoFile=form.get("familyVideo");
   const videoExpected=String(form.get("familyVideoExpected")||"false")==="true";
   const removeVideo=String(form.get("familyVideoRemove")||"false")==="true";
+  const videoUrl=String(form.get("familyVideoUrl")||"").trim();
+  const videoFileId=String(form.get("familyVideoFileId")||"").trim();
   const posterFile=form.get("familyVideoPoster");
   const posterExpected=String(form.get("familyVideoPosterExpected")||"false")==="true";
-  if(videoExpected&&(!videoFile||typeof videoFile.arrayBuffer!=="function"||!videoFile.size)) throw new Error("The selected product video did not reach the server. Please choose it again and retry.");
+  if(videoExpected){
+    if(!videoUrl||!videoFileId) throw new Error("The product video was not uploaded to ImageKit. Please upload it again.");
+    let parsed;try{parsed=new URL(videoUrl);}catch(_){throw new Error("The ImageKit video URL is invalid.");}
+    if(parsed.protocol!=="https:"||!parsed.hostname.endsWith("imagekit.io")) throw new Error("The product video must be hosted securely on ImageKit.");
+  }
   if(posterExpected&&(!posterFile||typeof posterFile.arrayBuffer!=="function"||!posterFile.size)) throw new Error("The selected video thumbnail did not reach the server. Please capture the frame again and retry.");
   let videoBytes=null,videoType=null;
-  if(videoFile&&typeof videoFile.arrayBuffer==="function"&&videoFile.size){
-    if(videoFile.size>MAX_VIDEO_BYTES) throw new Error("Product video is too large. Please use an MP4 video no larger than 10 MB.");
-    if(videoFile.type!=="video/mp4") throw new Error("Please use an MP4 video.");
-    videoBytes=await videoFile.arrayBuffer();videoType="video/mp4";
-  } else if(!removeVideo&&oldFamilyImage?.video){videoBytes=oldFamilyImage.video;videoType=oldFamilyImage.video_type;}
+  if(!videoExpected&&!removeVideo&&!oldFamilyImage?.video_url&&oldFamilyImage?.video){videoBytes=oldFamilyImage.video;videoType=oldFamilyImage.video_type;}
+  const savedVideoUrl=videoExpected?videoUrl:(removeVideo?null:(oldFamilyImage?.video_url||null));
+  const savedVideoFileId=videoExpected?videoFileId:(removeVideo?null:(oldFamilyImage?.video_file_id||null));
   let posterBytes=null,posterType=null;
   if(posterFile&&typeof posterFile.arrayBuffer==="function"&&posterFile.size){
     if(posterFile.size>MAX_IMAGE_BYTES) throw new Error("Video thumbnail is too large. Please capture a smaller frame.");
     if(!["image/jpeg","image/png","image/webp"].includes(posterFile.type)) throw new Error("Video thumbnail must be JPG, PNG or WebP.");
     posterBytes=await posterFile.arrayBuffer();posterType=posterFile.type;
   } else if(!videoFile&&!removeVideo&&oldFamilyImage?.video_poster){posterBytes=oldFamilyImage.video_poster;posterType=oldFamilyImage.video_poster_type;}
-  if(videoBytes&&!posterBytes) throw new Error("Please scrub to a good moment in the video and click Capture this frame for the video thumbnail.");
-  await db.prepare("INSERT INTO store_product_families (id,data,thumbnail,thumbnail_type,video,video_type,video_poster,video_poster_type,updated_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET data=excluded.data,thumbnail=COALESCE(excluded.thumbnail,store_product_families.thumbnail),thumbnail_type=COALESCE(excluded.thumbnail_type,store_product_families.thumbnail_type),video=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video,store_product_families.video) END,video_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_type,store_product_families.video_type) END,video_poster=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_poster,store_product_families.video_poster) END,video_poster_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_poster_type,store_product_families.video_poster_type) END,updated_at=CURRENT_TIMESTAMP").bind(familyId,JSON.stringify(family),thumbnailBytes,thumbnailType,videoBytes,videoType,posterBytes,posterType,removeVideo?1:0,removeVideo?1:0,removeVideo?1:0,removeVideo?1:0).run();
+  if((videoExpected||videoBytes)&&!posterBytes) throw new Error("Please scrub to a good moment in the video and click Capture this frame for the video thumbnail.");
+  await db.prepare("INSERT INTO store_product_families (id,data,thumbnail,thumbnail_type,video,video_type,video_url,video_file_id,video_poster,video_poster_type,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET data=excluded.data,thumbnail=COALESCE(excluded.thumbnail,store_product_families.thumbnail),thumbnail_type=COALESCE(excluded.thumbnail_type,store_product_families.thumbnail_type),video=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video,store_product_families.video) END,video_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_type,store_product_families.video_type) END,video_url=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_url,store_product_families.video_url) END,video_file_id=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_file_id,store_product_families.video_file_id) END,video_poster=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_poster,store_product_families.video_poster) END,video_poster_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_poster_type,store_product_families.video_poster_type) END,updated_at=CURRENT_TIMESTAMP").bind(familyId,JSON.stringify(family),thumbnailBytes,thumbnailType,videoBytes,videoType,savedVideoUrl,savedVideoFileId,posterBytes,posterType,(removeVideo||videoExpected)?1:0,(removeVideo||videoExpected)?1:0,removeVideo?1:0,removeVideo?1:0,removeVideo?1:0,removeVideo?1:0).run();
   const keep=[];
   let imagesSaved=thumbnailFile&&typeof thumbnailFile.arrayBuffer==="function"&&thumbnailFile.size?1:0;
-  let videosSaved=videoFile&&typeof videoFile.arrayBuffer==="function"&&videoFile.size?1:0;
+  let videosSaved=videoExpected?1:0;
   let videoPostersSaved=posterFile&&typeof posterFile.arrayBuffer==="function"&&posterFile.size?1:0;
-  if(videoBytes){const saved=await db.prepare("SELECT length(video) AS video_bytes FROM store_product_families WHERE id=?").bind(familyId).first();if(!saved||Number(saved.video_bytes)!==videoBytes.byteLength)throw new Error("The product video could not be confirmed in storage. Please try again.");}
+  if(videoExpected){const saved=await db.prepare("SELECT video_url,video_file_id FROM store_product_families WHERE id=?").bind(familyId).first();if(saved?.video_url!==videoUrl||saved?.video_file_id!==videoFileId)throw new Error("The ImageKit video reference could not be confirmed in the catalogue. Please try again.");}
   if(posterBytes){const saved=await db.prepare("SELECT length(video_poster) AS poster_bytes FROM store_product_families WHERE id=?").bind(familyId).first();if(!saved||Number(saved.poster_bytes)!==posterBytes.byteLength)throw new Error("The video thumbnail could not be confirmed in storage. Please try again.");}
   if(thumbnailBytes){const saved=await db.prepare("SELECT length(thumbnail) AS image_bytes FROM store_product_families WHERE id=?").bind(familyId).first();if(!saved||Number(saved.image_bytes)!==thumbnailBytes.byteLength)throw new Error("The product thumbnail could not be confirmed in storage. Please try again.");}
   for(let i=0;i<variants.length;i++){
@@ -391,6 +401,16 @@ export default {
 
         if (url.pathname === "/api/admin/logout" && request.method === "POST") {
           return json({ok:true},200,{"Set-Cookie":cookie("",0),"Cache-Control":"no-store"});
+        }
+
+        if (url.pathname === "/api/admin/imagekit-auth" && request.method === "GET") {
+          if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          if(!sameOrigin(request)) return json({error:"Request origin rejected."},403);
+          if(!env.IMAGEKIT_PRIVATE_KEY||!env.IMAGEKIT_PUBLIC_KEY) return json({error:"ImageKit keys are not configured. Add IMAGEKIT_PRIVATE_KEY and IMAGEKIT_PUBLIC_KEY to Production secrets."},503);
+          const token=crypto.randomUUID();
+          const expire=Math.floor(Date.now()/1000)+30*60;
+          const signature=await imageKitSignature(token+expire,env.IMAGEKIT_PRIVATE_KEY);
+          return json({token,expire,signature,publicKey:env.IMAGEKIT_PUBLIC_KEY},200,{"Cache-Control":"no-store"});
         }
 
 
