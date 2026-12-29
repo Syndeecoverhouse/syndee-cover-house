@@ -496,7 +496,9 @@ function renderVariantGallery(){
  const galleryVariants=availableVariants(selectedFamily).filter(v=>!selectedModel||v.model===selectedModel);
  const variantPhotos=selectedVariant?variantGallery(selectedVariant):galleryVariants.flatMap(variantGallery);
  const familyThumbnail=selectedFamily.thumbnail?[{url:selectedFamily.thumbnail,colour:"Product thumbnail",variantId:"family"}]:[];
- currentGallery=[...familyThumbnail,...variantPhotos.filter(item=>item.url!==selectedFamily.thumbnail)];
+ const combinedPhotos=[...familyThumbnail,...variantPhotos.filter(item=>item.url!==selectedFamily.thumbnail)];
+ const seenPhotoUrls=new Set();
+ currentGallery=combinedPhotos.filter(item=>{if(seenPhotoUrls.has(item.url))return false;seenPhotoUrls.add(item.url);return true;});
  if(selectedFamily.video)currentGallery.push({url:selectedFamily.video,poster:selectedFamily.videoPoster||"",type:"video",colour:"Product video",variantId:"family-video"});
  if(selectedGalleryIndex>=currentGallery.length)selectedGalleryIndex=0;
  const activeItem=currentGallery[selectedGalleryIndex];
