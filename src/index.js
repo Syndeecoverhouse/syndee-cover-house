@@ -191,7 +191,7 @@ async function readFamilies(db, activeOnly=false) {
     const variants = byFamily.get(row.id) || [];
     const models = [...new Set(variants.map(v=>v.model))];
     const thumbnail=row.thumbnail?"/api/family-thumbnail-image/"+encodeURIComponent(row.id):"";
-    const video=row.video_url || (row.video?"/api/family-video/"+encodeURIComponent(row.id):"");
+    const video=(row.video_url||row.video)?"/api/family-video/"+encodeURIComponent(row.id):"";
     const videoPoster=row.video_poster?"/api/family-video-poster/"+encodeURIComponent(row.id):"";
     return {...family,thumbnail,video,videoPoster,models,variants};
   }).filter(f=>!activeOnly || f.active !== false);
@@ -424,11 +424,61 @@ export default {
           if(!row?.image) return new Response("Not found",{status:404});
           return new Response(new Uint8Array(row.image),{headers:{"Content-Type":row.image_type||"image/jpeg","Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"}});
         }
-        if (url.pathname.startsWith("/api/family-video/") && request.method === "GET") {
+        if (url.pathname.startsWith("/api/family-video/") && (request.method === "GET" || request.method === "HEAD")) {
           const id=decodeURIComponent(url.pathname.slice("/api/family-video/".length));
-          const row=await env.DB.prepare("SELECT video,video_type FROM store_product_families WHERE id=?").bind(id).first();
-          if(!row?.video) return new Response("Not found",{status:404});
-          return new Response(new Uint8Array(row.video),{headers:{"Content-Type":row.video_type||"video/mp4","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+          const row=await env.DB.prepare("SELECT video,video_type,video_url FROM store_product_families WHERE id=?").bind(id).first();
+          if(!row || (!row.video && !row.video_url)) return new Response("Not found",{status:404});
+          // Route every video through this endpoint so old D1 videos and newer ImageKit videos
+          // share one seek-capable URL. Forward byte-range requests to ImageKit when applicable.
+          if(row.video_url){
+            const upstreamHeaders=new Headers();
+            const range=request.headers.get("Range");
+            const ifRange=request.headers.get("If-Range");
+            if(range)upstreamHeaders.set("Range",range);
+            if(ifRange)upstreamHeaders.set("If-Range",ifRange);
+            const upstream=await fetch(row.video_url,{method:request.method,headers:upstreamHeaders,redirect:"follow"});
+            const headers=new Headers();
+            for(const name of ["content-type","content-length","content-range","accept-ranges","etag","last-modified"]) {
+              const value=upstream.headers.get(name);
+              if(value)headers.set(name,value);
+            }
+            headers.set("Content-Type",headers.get("Content-Type")||"video/mp4");
+            headers.set("Accept-Ranges","bytes");
+            headers.set("Cache-Control","no-store");
+            headers.set("X-Content-Type-Options","nosniff");
+            return new Response(request.method==="HEAD"?null:upstream.body,{status:upstream.status,statusText:upstream.statusText,headers});
+          }
+          const bytes=new Uint8Array(row.video);
+          const total=bytes.byteLength;
+          const headers={"Content-Type":row.video_type||"video/mp4","Accept-Ranges":"bytes","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+          if(request.method==="HEAD"){
+            headers["Content-Length"]=String(total);
+            return new Response(null,{status:200,headers});
+          }
+          const range=request.headers.get("Range");
+          if(!range){
+            headers["Content-Length"]=String(total);
+            return new Response(bytes,{status:200,headers});
+          }
+          const match=/^bytes=(\d*)-(\d*)$/.exec(range.trim());
+          if(!match || (!match[1]&&!match[2])){
+            headers["Content-Range"]=`bytes */${total}`;
+            return new Response(null,{status:416,headers});
+          }
+          let start,end;
+          if(!match[1]){
+            const suffix=Number(match[2]);
+            if(!Number.isSafeInteger(suffix)||suffix<=0){headers["Content-Range"]=`bytes */${total}`;return new Response(null,{status:416,headers});}
+            start=Math.max(0,total-suffix);end=total-1;
+          }else{
+            start=Number(match[1]);end=match[2]?Number(match[2]):total-1;
+            if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=total||end<start){headers["Content-Range"]=`bytes */${total}`;return new Response(null,{status:416,headers});}
+            end=Math.min(end,total-1);
+          }
+          const chunk=bytes.subarray(start,end+1);
+          headers["Content-Range"]=`bytes ${start}-${end}/${total}`;
+          headers["Content-Length"]=String(chunk.byteLength);
+          return new Response(chunk,{status:206,headers});
         }
         if (url.pathname.startsWith("/api/family-video-poster/") && request.method === "GET") {
           const id=decodeURIComponent(url.pathname.slice("/api/family-video-poster/".length));
