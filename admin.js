@@ -20,11 +20,17 @@ $("logoutButton").addEventListener("click",async()=>{try{await api("/api/admin/l
 function needsColour(){return !["Screen Protectors","Camera Protectors"].includes($("productCategory").value);}
 let capturedVideoPoster=null;
 function clearVideoPosterPreview(){const img=$("familyVideoPosterPreview");img.removeAttribute("src");img.classList.add("hidden");}
-function clearFamilyVideoPreview(){const video=$("familyVideoPreview");video.pause();video.removeAttribute("src");video.load();video.classList.add("hidden");$("captureVideoFrame").disabled=true;}
-function enableVideoFrameCapture(){const video=$("familyVideoPreview");$("captureVideoFrame").disabled=!(video.videoWidth&&video.videoHeight); }
+function clearFamilyVideoPreview(){const video=$("familyVideoPreview");video.pause();video.removeAttribute("src");video.load();video.classList.add("hidden");$("captureVideoFrame").disabled=true;$("videoSeek").value="0";$("videoSeek").disabled=true;$("videoTime").textContent="0:00 / 0:00";}
+function formatVideoTime(seconds){if(!Number.isFinite(seconds)||seconds<0)return "0:00";const whole=Math.floor(seconds),hours=Math.floor(whole/3600),minutes=Math.floor((whole%3600)/60),secs=whole%60;return hours?hours+":"+String(minutes).padStart(2,"0")+":"+String(secs).padStart(2,"0"):minutes+":"+String(secs).padStart(2,"0");}
+function updateVideoSeekUI(){const video=$("familyVideoPreview"),seek=$("videoSeek"),duration=video.duration;const valid=Number.isFinite(duration)&&duration>0;seek.disabled=!valid;if(valid)seek.value=String(Math.round((video.currentTime/duration)*1000));$("videoTime").textContent=formatVideoTime(video.currentTime)+" / "+formatVideoTime(duration);}
+function enableVideoFrameCapture(){const video=$("familyVideoPreview");$("captureVideoFrame").disabled=!(video.videoWidth&&video.videoHeight);updateVideoSeekUI();}
+$("familyVideoPreview").addEventListener("timeupdate",updateVideoSeekUI);
+$("familyVideoPreview").addEventListener("durationchange",updateVideoSeekUI);
+$("familyVideoPreview").addEventListener("loadeddata",updateVideoSeekUI);
+$("videoSeek").addEventListener("input",()=>{const video=$("familyVideoPreview");if(Number.isFinite(video.duration)&&video.duration>0){video.currentTime=(Number($("videoSeek").value)/1000)*video.duration;updateVideoSeekUI();}});
 $("familyVideoPreview").addEventListener("loadedmetadata",enableVideoFrameCapture);
 $("familyVideoPreview").addEventListener("seeked",enableVideoFrameCapture);
-$("familyVideo").addEventListener("change",()=>{const input=$("familyVideo"),file=input.files[0];input._removeVideo=false;capturedVideoPoster=null;clearVideoPosterPreview();if(!file){clearFamilyVideoPreview();return;}if(file.type!=="video/mp4"){ $("formMessage").textContent="Please choose an MP4 video.";input.value="";return;}if(file.size>10*1024*1024){$("formMessage").textContent="Video is too large. Please use an MP4 video no larger than 10 MB.";input.value="";return;}const video=$("familyVideoPreview");video.src=URL.createObjectURL(file);video.classList.remove("hidden");$("removeFamilyVideo").classList.add("hidden");$("videoFrameHelp").textContent="Play or scrub the video to the moment you like, pause, then capture that frame.";});
+$("familyVideo").addEventListener("change",()=>{const input=$("familyVideo"),file=input.files[0];input._removeVideo=false;capturedVideoPoster=null;clearVideoPosterPreview();if(!file){clearFamilyVideoPreview();return;}if(file.type!=="video/mp4"){ $("formMessage").textContent="Please choose an MP4 video.";input.value="";return;}if(file.size>10*1024*1024){$("formMessage").textContent="Video is too large. Please use an MP4 video no larger than 10 MB.";input.value="";return;}const video=$("familyVideoPreview");video.src=URL.createObjectURL(file);video.classList.remove("hidden");$("videoSeek").value="0";$("videoSeek").disabled=true;$("videoTime").textContent="0:00 / 0:00";$("removeFamilyVideo").classList.add("hidden");$("videoFrameHelp").textContent="Play or scrub the video to the moment you like, pause, then capture that frame.";});
 $("captureVideoFrame").addEventListener("click",async()=>{
  const video=$("familyVideoPreview"),button=$("captureVideoFrame");
  button.disabled=true;$("formMessage").textContent="Preparing the selected video frame…";
@@ -122,7 +128,7 @@ function openEditor(p=null){
   $("productBrand").value=p.brand||"";$("productTag").value=p.tag||"";$("productDescription").value=p.description||"";
   $("productActive").checked=p.active!==false;$("variantRows").innerHTML="";
   const existingThumbnail=p.thumbnail||(p.variants||[]).find(v=>v.thumbnail)?.thumbnail;if(existingThumbnail){$("familyThumbnailPreview").src=existingThumbnail;$("familyThumbnailPreview").classList.remove("hidden");}
-  if(p.video){$("familyVideoPreview").src=p.video;$("familyVideoPreview").classList.remove("hidden");$("removeFamilyVideo").classList.remove("hidden");if(p.videoPoster){$("familyVideoPosterPreview").src=p.videoPoster;$("familyVideoPosterPreview").classList.remove("hidden");} $("videoFrameHelp").textContent="To change the thumbnail, scrub to another moment and capture that frame."; }
+  if(p.video){$("familyVideoPreview").src=p.video;$("familyVideoPreview").classList.remove("hidden");$("videoSeek").value="0";$("videoSeek").disabled=true;$("videoTime").textContent="Loading video duration…";$("removeFamilyVideo").classList.remove("hidden");if(p.videoPoster){$("familyVideoPosterPreview").src=p.videoPoster;$("familyVideoPosterPreview").classList.remove("hidden");} $("videoFrameHelp").textContent="To change the thumbnail, scrub to another moment and capture that frame."; }
   (p.variants||[]).forEach(v=>addVariantRow(v));
  }
  $("editor").classList.remove("hidden");$("editor").scrollIntoView({behavior:"smooth",block:"start"});
