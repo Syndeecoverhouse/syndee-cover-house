@@ -493,7 +493,8 @@ function variantGallery(variant){
 function renderVariantGallery(){
  const media=document.getElementById("detailMedia"),thumbs=document.getElementById("detailThumbnails");
  if(!media||!thumbs)return;
- const variantPhotos=selectedVariant?variantGallery(selectedVariant):availableVariants(selectedFamily).filter(v=>v.model===selectedModel).flatMap(variantGallery);
+ const galleryVariants=availableVariants(selectedFamily).filter(v=>!selectedModel||v.model===selectedModel);
+ const variantPhotos=selectedVariant?variantGallery(selectedVariant):galleryVariants.flatMap(variantGallery);
  const familyThumbnail=selectedFamily.thumbnail?[{url:selectedFamily.thumbnail,colour:"Product thumbnail",variantId:"family"}]:[];
  currentGallery=[...familyThumbnail,...variantPhotos.filter(item=>item.url!==selectedFamily.thumbnail)];
  if(selectedFamily.video)currentGallery.push({url:selectedFamily.video,poster:selectedFamily.videoPoster||"",type:"video",colour:"Product video",variantId:"family-video"});
@@ -527,13 +528,15 @@ function renderColourButtons(options){
 function updateVariantSelection(){
  if(!selectedFamily)return;
  const model=selectedModel;
- const options=availableVariants(selectedFamily).filter(v=>v.model===model);
+ const allVariants=availableVariants(selectedFamily);
+ const options=model?allVariants.filter(v=>v.model===model):allVariants;
  const hasColour=!["Screen Protectors","Camera Protectors"].includes(selectedFamily.category);
+ if(!model)selectedColour=null;
  if(hasColour){
   if(selectedColour&&!options.some(v=>v.colour===selectedColour))selectedColour=null;
   renderColourButtons(options);
-  selectedVariant=selectedColour?(options.find(v=>v.colour===selectedColour)||null):null;
- }else selectedVariant=options[0]||null;
+  selectedVariant=model&&selectedColour?(options.find(v=>v.colour===selectedColour)||null):null;
+ }else selectedVariant=model?(options[0]||null):null;
  const price=document.getElementById("detailPrice");
  const regular=document.getElementById("detailRegularPrice");
  const add=document.querySelector(".details-add");
@@ -544,7 +547,8 @@ function updateVariantSelection(){
  }else{price.textContent="Unavailable";regular.textContent="";}
  selectedGalleryIndex=0;
  renderVariantGallery();
- if(hasColour&&!selectedVariant){add.disabled=true;add.textContent="Select a colour to order";}
+ if(!selectedModel){add.disabled=true;add.textContent="Select a model to order";}
+ else if(hasColour&&!selectedVariant){add.disabled=true;add.textContent="Select a colour to order";}
  else if(selectedVariant){add.disabled=false;add.textContent="Add to bag — "+money(selectedVariant.price);}
  else{add.disabled=true;add.textContent="Currently unavailable";}
 }
@@ -582,7 +586,7 @@ detailsContent.addEventListener("click",event=>{
  const colour=event.target.closest("[data-select-colour]");
  const model=event.target.closest("[data-select-model]");
  const step=event.target.closest("[data-gallery-step]"),thumb=event.target.closest("[data-gallery-index]");
- if(model){if(selectedModel!==model.dataset.selectModel){selectedModel=model.dataset.selectModel;selectedColour=null;selectedVariant=null;updateModelButtons();updateVariantSelection();}return;}
+ if(model){selectedModel=selectedModel===model.dataset.selectModel?null:model.dataset.selectModel;selectedColour=null;selectedVariant=null;updateModelButtons();updateVariantSelection();return;}
  if(colour){const clickedColour=colour.dataset.selectColour;selectedColour=selectedColour===clickedColour?null:clickedColour;updateVariantSelection();return;}
  if(step){const total=currentGallery.length;if(total>1){selectedGalleryIndex=(selectedGalleryIndex+Number(step.dataset.galleryStep)+total)%total;renderVariantGallery();}return;}
  if(thumb){selectedGalleryIndex=Number(thumb.dataset.galleryIndex);renderVariantGallery();return;}
