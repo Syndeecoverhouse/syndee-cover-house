@@ -98,6 +98,13 @@
   place-items: center;
 }
 .details-image img,.details-image video {width:100%;height:100%;max-height:480px;object-fit:contain}.details-image video{background:#111}
+.customer-video-player{width:100%;min-width:0;background:#111}
+.customer-video-player video{display:block;width:100%;height:auto;max-height:480px;object-fit:contain;background:#111}
+.customer-video-seek{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#191919;color:#fff;font:12px Arial,sans-serif}
+.customer-video-seek time{min-width:36px;text-align:center;font-variant-numeric:tabular-nums}
+.customer-video-seek input[type=range]{flex:1;min-width:0;height:24px;margin:0;cursor:pointer;accent-color:#d2b48c;touch-action:pan-y}
+.customer-video-seek input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px}
+
 .details-gallery{min-width:0}.details-image{position:relative}
 .gallery-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:1;border:0;border-radius:50%;width:38px;height:38px;background:#ffffffdf;font-size:24px;cursor:pointer;box-shadow:0 2px 8px #0002}
 .gallery-arrow.prev{left:10px}.gallery-arrow.next{right:10px}
@@ -500,7 +507,15 @@ function renderVariantGallery(){
  if(selectedGalleryIndex>=currentGallery.length)selectedGalleryIndex=0;
  const activeItem=currentGallery[selectedGalleryIndex];
  if(activeItem){
-  if(activeItem.type==="video")media.innerHTML='<video src="'+escapeHTML(activeItem.url)+'" poster="'+escapeHTML(activeItem.poster||"")+'" controls playsinline preload="metadata" aria-label="'+escapeHTML(selectedFamily.name+' product video')+'"></video>';
+  if(activeItem.type==="video"){
+  media.innerHTML='<div class="customer-video-player"><video src="'+escapeHTML(activeItem.url)+'" poster="'+escapeHTML(activeItem.poster||"")+'" controls playsinline preload="metadata" aria-label="'+escapeHTML(selectedFamily.name+' product video')+'"></video><div class="customer-video-seek"><time class="video-current-time">0:00</time><input class="customer-video-timeline" type="range" min="0" max="0" step="0.1" value="0" aria-label="Jump to a part of the product video"><time class="video-total-time">0:00</time></div></div>';
+  const video=media.querySelector("video"),timeline=media.querySelector(".customer-video-timeline"),currentTime=media.querySelector(".video-current-time"),totalTime=media.querySelector(".video-total-time");
+  const formatTime=seconds=>{if(!Number.isFinite(seconds)||seconds<0)return "0:00";const minutes=Math.floor(seconds/60),remaining=Math.floor(seconds%60);return minutes+":"+String(remaining).padStart(2,"0");};
+  const syncTimeline=()=>{const duration=Number.isFinite(video.duration)?video.duration:0;timeline.max=String(duration);timeline.value=String(Math.min(video.currentTime||0,duration));currentTime.textContent=formatTime(video.currentTime);totalTime.textContent=formatTime(duration);};
+  video.addEventListener("loadedmetadata",syncTimeline);video.addEventListener("durationchange",syncTimeline);video.addEventListener("timeupdate",syncTimeline);
+  timeline.addEventListener("input",()=>{if(Number.isFinite(video.duration)&&video.duration>0){video.currentTime=Math.min(Number(timeline.value),video.duration);currentTime.textContent=formatTime(video.currentTime);}});
+  syncTimeline();
+ }
   else media.innerHTML='<img src="'+escapeHTML(activeItem.url)+'" alt="'+escapeHTML(selectedFamily.name+' - '+(activeItem.colour||'')+' - photo '+(selectedGalleryIndex+1))+'">';
  }else media.innerHTML="";
  thumbs.innerHTML=currentGallery.map((item,index)=>item.type==="video"
