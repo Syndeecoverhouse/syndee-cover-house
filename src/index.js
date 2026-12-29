@@ -460,7 +460,7 @@ export default {
             headers["Content-Length"]=String(total);
             return new Response(bytes,{status:200,headers});
           }
-          const match=/^bytes=(\\d*)-(\\d*)$/.exec(range.trim());
+          const match=/^bytes=(\d*)-(\d*)$/.exec(range.trim());
           if(!match || (!match[1]&&!match[2])){
             headers["Content-Range"]=`bytes */${total}`;
             return new Response(null,{status:416,headers});
