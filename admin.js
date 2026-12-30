@@ -100,77 +100,93 @@ $("captureVideoFrame").addEventListener("click",async()=>{
 });
 $("removeFamilyVideo").addEventListener("click",()=>{const input=$("familyVideo");input.value="";input._removeVideo=true;capturedVideoPoster=null;clearFamilyVideoPreview();clearVideoPosterPreview();$("removeFamilyVideo").classList.add("hidden");$("formMessage").textContent="Existing video and its thumbnail will be removed when you save this product.";});
 $("familyThumbnail").addEventListener("change",async()=>{const input=$("familyThumbnail"),file=input.files[0];if(!file)return;try{const compressed=await compressImage(file);input._compressedFile=compressed;$("familyThumbnailPreview").src=URL.createObjectURL(compressed);$("familyThumbnailPreview").classList.remove("hidden");}catch(err){$("formMessage").textContent=err.message;input.value="";input._compressedFile=null;}});
+function updateModelSummary(group){
+ const modelSelect=group.querySelector('[data-group-field="model"]');
+ const modelName=modelSelect.selectedOptions[0]?.textContent||"Phone model not selected";
+ const rows=[...group.querySelector("[data-colour-rows]").children];
+ const prices=rows.map(row=>Number(row.querySelector('[data-field="price"]').value)||0).filter(Boolean);
+ const stock=rows.reduce((sum,row)=>{const value=row.querySelector('[data-field="stock"]').value;return sum+(value===""?0:Number(value));},0);
+ group.querySelector("[data-model-summary]").textContent=rows.length?(modelName+" · From "+money(Math.min(...prices))+" · Stock "+stock):modelName;
+}
 function updateVariantCategoryUI(){
  const colourRequired=needsColour();
- $("variantHeadingTitle").textContent=colourRequired?"Phone models, colours and prices":"Phone models and prices";
- $("variantHeadingHelp").textContent=colourRequired?"Each row is one exact phone model + colour combination. Set a different price, stock and photo for each one.":"Add one row for each compatible phone model. Colour is not needed for screen or camera protectors.";
- $("addVariantButton").textContent=colourRequired?"＋ Add model / colour":"＋ Add phone model";
- [...$("variantRows").children].forEach(row=>{
-  const label=row.querySelector("[data-colour-label]"),input=row.querySelector('[data-field="colour"]');
-  label.classList.toggle("hidden",!colourRequired);input.required=colourRequired;
-  if(!colourRequired)input.value="";
+ $("variantHeadingTitle").textContent="Compatible phone models";
+ $("variantHeadingHelp").textContent=colourRequired?"Add each compatible model once. Manage its colours, prices, stock and photos separately.":"Add each compatible phone model once. Set its price, stock and photos; colours are not needed for protectors.";
+ $("addVariantButton").textContent="＋ Add phone model";
+ [...$("variantRows").children].forEach(group=>{
+  group.querySelector("[data-add-colour]").classList.toggle("hidden",!colourRequired);
+  const rows=[...group.querySelector("[data-colour-rows]").children];
+  if(!colourRequired)rows.slice(1).forEach(row=>row.remove());
+  rows.slice(0,1).forEach(row=>{
+   const label=row.querySelector("[data-colour-label]"),input=row.querySelector('[data-field="colour"]');
+   label.classList.toggle("hidden",!colourRequired);input.required=colourRequired;
+   if(!colourRequired)input.value="";
+   row.querySelector("[data-remove-variant]").textContent=colourRequired?"Remove colour":"Remove model details";
+  });
+  updateModelSummary(group);
  });
 }
-function resetEditor(){
- editingId=null;productForm.reset();$("productId").value="";$("productActive").checked=true;
- $("editorTitle").textContent="Add a product family";$("saveButton").textContent="Save product family";$("formMessage").textContent="";
- $("variantRows").innerHTML="";$("familyThumbnail").value="";$("familyThumbnail")._compressedFile=null;$("familyThumbnailPreview").removeAttribute("src");$("familyThumbnailPreview").classList.add("hidden");$("familyVideo").value="";$("familyVideo")._removeVideo=false;capturedVideoPoster=null;clearFamilyVideoPreview();clearVideoPosterPreview();$("removeFamilyVideo").classList.add("hidden");$("videoFrameHelp").textContent="Choose a video, move its timeline to your favourite moment, then capture that frame.";addVariantRow();updateVariantCategoryUI();
-}
-function addVariantRow(v={}){
- const template=$("variantTemplate"),row=template.content.firstElementChild.cloneNode(true);
- row.dataset.imageProductId=v.imageProductId||"";row.dataset.legacyImage=v.legacyImage||"";
- const set=(field,value)=>{const el=row.querySelector('[data-field="'+field+'"]');if(el&&value!==undefined&&value!==null)el.value=value;};
- set("id",v.id||"");set("colour",v.colour||"");set("price",v.price??850);set("regularPrice",v.regularPrice??1150);set("stock",v.stock);set("sku",v.sku||"");
- populateVariantCatalogue(row,v.seriesId||"",v.modelId||"");
- const active=row.querySelector('[data-field="active"]');active.checked=v.active!==false;
- const preview=row.querySelector('[data-field="preview"]');
- if(v.image){preview.src=v.image;preview.classList.remove("hidden");}
- const gallery=row.querySelector('[data-field="gallery"]');
- (v.gallery||[]).filter(photo=>!photo.primary).forEach(photo=>{
-  const item=document.createElement("label");item.className="gallery-existing";
-  item.innerHTML='<img src="'+esc(photo.url)+'" alt="Additional product photo"><span><input type="checkbox" data-remove-gallery="'+esc(photo.id)+'"> Remove</span>';
-  gallery.appendChild(item);
+function attachVariantRowEvents(row,group){
+ row.querySelector("[data-remove-variant]").addEventListener("click",()=>{
+  row.remove();if(!group.querySelector("[data-colour-rows]").children.length)addVariantRow(group);updateModelSummary(group);
  });
- row.querySelector('[data-remove-variant]').addEventListener("click",()=>{row.remove();if(!$("variantRows").children.length)addVariantRow();});
- row.querySelector("[data-field='series']").addEventListener("change",()=>populateVariantCatalogue(row,row.querySelector("[data-field='series']").value,""));
- row.querySelector("[data-add-series]").addEventListener("click",async()=>{
-  const brandId=$("productBrand").value;if(!brandId){alert("Select a brand first.");return;}
-  const name=prompt("Enter the new series name:");
-  if(!name||!name.trim())return;
-  try{const item=await createCatalogueEntry("series",name.trim(),brandId);populateVariantCatalogue(row,item.id,"");row.querySelector("[data-field='series']").value=item.id;}
-  catch(err){alert(err.message);}
- });
- row.querySelector("[data-add-model]").addEventListener("click",async()=>{
-  const brandId=$("productBrand").value,seriesId=row.querySelector("[data-field='series']").value||"";
-  if(!brandId){alert("Select a brand first.");return;}
-  const name=prompt("Enter the exact phone model name:");
-  if(!name||!name.trim())return;
-  try{const item=await createCatalogueEntry("model",name.trim(),brandId,seriesId);populateVariantCatalogue(row,seriesId,item.id);}
-  catch(err){alert(err.message);}
- });
+ row.querySelectorAll('[data-field="price"],[data-field="stock"]').forEach(input=>input.addEventListener("input",()=>updateModelSummary(group)));
  const extraFiles=row.querySelector('[data-field="images"]');
  extraFiles.addEventListener("change",()=>{
-  const gallery=row.querySelector('[data-field="gallery"]');
-  gallery.querySelectorAll(".gallery-new").forEach(el=>el.remove());
+  const gallery=row.querySelector('[data-field="gallery"]');gallery.querySelectorAll(".gallery-new").forEach(el=>el.remove());
   extraFiles._compressionPromise=(async()=>{
-   try{
-    extraFiles._compressedFiles=[];
-    for(const photo of [...extraFiles.files]){
-     const compressed=await compressImage(photo);extraFiles._compressedFiles.push(compressed);
-     const item=document.createElement("span");item.className="gallery-new";item.textContent=photo.name+" ✓";
-     gallery.appendChild(item);
-    }
-   }catch(err){$("formMessage").textContent=err.message;extraFiles.value="";extraFiles._compressedFiles=[];}
+   try{extraFiles._compressedFiles=[];for(const photo of [...extraFiles.files]){const compressed=await compressImage(photo);extraFiles._compressedFiles.push(compressed);const item=document.createElement("span");item.className="gallery-new";item.textContent=photo.name+" ✓";gallery.appendChild(item);}}
+   catch(err){$("formMessage").textContent=err.message;extraFiles.value="";extraFiles._compressedFiles=[];}
   })();
  });
  const file=row.querySelector('[data-field="image"]');
  file.addEventListener("change",async()=>{
-  const f=file.files[0];if(!f)return;
-  try{const compressed=await compressImage(f);file._compressedFile=compressed;preview.src=URL.createObjectURL(compressed);preview.classList.remove("hidden");}
+  const selected=file.files[0];if(!selected)return;
+  try{const compressed=await compressImage(selected);file._compressedFile=compressed;const preview=row.querySelector('[data-field="preview"]');preview.src=URL.createObjectURL(compressed);preview.classList.remove("hidden");}
   catch(err){$("formMessage").textContent=err.message;file.value="";}
  });
- $("variantRows").appendChild(row);
- updateVariantCategoryUI();
+}
+function addVariantRow(group,v={}){
+ const row=$("variantTemplate").content.firstElementChild.cloneNode(true);
+ row.dataset.imageProductId=v.imageProductId||"";row.dataset.legacyImage=v.legacyImage||"";
+ const set=(field,value)=>{const el=row.querySelector('[data-field="'+field+'"]');if(el&&value!==undefined&&value!==null)el.value=value;};
+ set("id",v.id||"");set("colour",v.colour||"");set("price",v.price??850);set("regularPrice",v.regularPrice??1150);set("stock",v.stock);set("sku",v.sku||"");
+ row.querySelector('[data-field="active"]').checked=v.active!==false;
+ const preview=row.querySelector('[data-field="preview"]');if(v.image){preview.src=v.image;preview.classList.remove("hidden");}
+ const gallery=row.querySelector('[data-field="gallery"]');
+ (v.gallery||[]).filter(photo=>!photo.primary).forEach(photo=>{const item=document.createElement("label");item.className="gallery-existing";item.innerHTML='<img src="'+esc(photo.url)+'" alt="Additional product photo"><span><input type="checkbox" data-remove-gallery="'+esc(photo.id)+'"> Remove</span>';gallery.appendChild(item);});
+ attachVariantRowEvents(row,group);group.querySelector("[data-colour-rows]").appendChild(row);updateVariantCategoryUI();
+}
+function addModelGroup(modelId="",seriesId="",variants=[]){
+ const group=$("modelGroupTemplate").content.firstElementChild.cloneNode(true);
+ populateGroupCatalogue(group,seriesId,modelId);
+ group.querySelector("[data-group-field='series']").addEventListener("change",()=>populateGroupCatalogue(group,group.querySelector("[data-group-field='series']").value,""));
+ group.querySelector("[data-group-field='model']").addEventListener("change",()=>updateModelSummary(group));
+ group.querySelector("[data-add-series]").addEventListener("click",async()=>{
+  const brandId=$("productBrand").value;if(!brandId){alert("Select a brand first.");return;}
+  const name=prompt("Enter the new series name:");if(!name||!name.trim())return;
+  try{const item=await createCatalogueEntry("series",name.trim(),brandId);populateGroupCatalogue(group,item.id,"");group.querySelector("[data-group-field='series']").value=item.id;}catch(err){alert(err.message);}
+ });
+ group.querySelector("[data-add-model]").addEventListener("click",async()=>{
+  const brandId=$("productBrand").value,seriesId=group.querySelector("[data-group-field='series']").value||"";
+  if(!brandId){alert("Select a brand first.");return;}
+  const name=prompt("Enter the exact phone model name:");if(!name||!name.trim())return;
+  try{const item=await createCatalogueEntry("model",name.trim(),brandId,seriesId);populateGroupCatalogue(group,seriesId,item.id);}catch(err){alert(err.message);}
+ });
+ group.querySelector("[data-add-colour]").addEventListener("click",()=>addVariantRow(group));
+ group.querySelector("[data-remove-model]").addEventListener("click",()=>{group.remove();if(!$("variantRows").children.length)addModelGroup();});
+ $("variantRows").appendChild(group);
+ if(variants.length)variants.forEach(v=>addVariantRow(group,v));else addVariantRow(group);
+ updateVariantCategoryUI();return group;
+}
+function resetEditor(){
+ editingId=null;productForm.reset();$("productId").value="";$("productActive").checked=true;
+ $("editorTitle").textContent="Add a product family";$("saveButton").textContent="Save product family";$("formMessage").textContent="";
+ $("variantRows").innerHTML="";$("familyThumbnail").value="";$("familyThumbnail")._compressedFile=null;
+ $("familyThumbnailPreview").removeAttribute("src");$("familyThumbnailPreview").classList.add("hidden");
+ $("familyVideo").value="";$("familyVideo")._removeVideo=false;capturedVideoPoster=null;clearFamilyVideoPreview();clearVideoPosterPreview();
+ $("removeFamilyVideo").classList.add("hidden");$("videoFrameHelp").textContent="Choose a video, move its timeline to your favourite moment, then capture that frame.";
+ addModelGroup();updateVariantCategoryUI();
 }
 function openEditor(p=null){
  resetEditor();editingId=p?.id||null;
@@ -179,15 +195,23 @@ function openEditor(p=null){
   $("productId").value=p.id;$("productName").value=p.name||"";$("productCategory").value=p.category||"Phone Covers";
   $("productBrand").value=p.brandId||"";$("productTag").value=p.tag||"";$("productDescription").value=p.description||"";
   $("productActive").checked=p.active!==false;$("variantRows").innerHTML="";
-  const existingThumbnail=p.thumbnail||(p.variants||[]).find(v=>v.thumbnail)?.thumbnail;if(existingThumbnail){$("familyThumbnailPreview").src=existingThumbnail;$("familyThumbnailPreview").classList.remove("hidden");}
-  if(p.video){$("familyVideoPreview").src=p.video;$("familyVideoPreview").classList.remove("hidden");$("videoSeek").value="0";$("videoSeek").disabled=true;$("videoTime").textContent="Loading video duration…";$("removeFamilyVideo").classList.remove("hidden");if(p.videoPoster){$("familyVideoPosterPreview").src=p.videoPoster;$("familyVideoPosterPreview").classList.remove("hidden");} $("videoFrameHelp").textContent="To change the thumbnail, scrub to another moment and capture that frame."; }
-  (p.variants||[]).forEach(v=>addVariantRow(v));
+  const existingThumbnail=p.thumbnail||(p.variants||[]).find(v=>v.thumbnail)?.thumbnail;
+  if(existingThumbnail){$("familyThumbnailPreview").src=existingThumbnail;$("familyThumbnailPreview").classList.remove("hidden");}
+  if(p.video){
+   $("familyVideoPreview").src=p.video;$("familyVideoPreview").classList.remove("hidden");$("videoSeek").value="0";$("videoSeek").disabled=true;
+   $("videoTime").textContent="Loading video duration…";$("removeFamilyVideo").classList.remove("hidden");
+   if(p.videoPoster){$("familyVideoPosterPreview").src=p.videoPoster;$("familyVideoPosterPreview").classList.remove("hidden");}
+   $("videoFrameHelp").textContent="To change the thumbnail, scrub to another moment and capture that frame.";
+  }
+  const grouped=new Map();
+  (p.variants||[]).forEach(v=>{const key=v.modelId||v.model;if(!grouped.has(key))grouped.set(key,{modelId:v.modelId||"",seriesId:v.seriesId||"",variants:[]});grouped.get(key).variants.push(v);});
+  grouped.forEach(group=>addModelGroup(group.modelId,group.seriesId,group.variants));
  }
  $("editor").classList.remove("hidden");$("editor").scrollIntoView({behavior:"smooth",block:"start"});
 }
 $("productCategory").addEventListener("change",updateVariantCategoryUI);
 $("newProductButton").addEventListener("click",()=>openEditor());
-$("addVariantButton").addEventListener("click",()=>addVariantRow());
+$("addVariantButton").addEventListener("click",()=>addModelGroup());
 $("cancelEdit").addEventListener("click",()=>$("editor").classList.add("hidden"));
 $("cancelEditBottom").addEventListener("click",()=>$("editor").classList.add("hidden"));
 
