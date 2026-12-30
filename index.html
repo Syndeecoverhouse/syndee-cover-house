@@ -462,7 +462,8 @@ function refreshPhoneModels(){
 }
 function applyPhoneFinder(){
  const brand=phoneBrand.value,series=phoneSeries.value,model=phoneModel.value;
- search.value=model||((series&&series!=="__unassigned")?([...products.flatMap(p=>availableFinderVariants(p)).find(v=>v.seriesId===series)?.seriesName||[]][0]||""):(brand||""));
+ const seriesName=series&&series!=="__unassigned"?(products.flatMap(p=>availableFinderVariants(p)).find(v=>v.seriesId===series)?.seriesName||""):"";
+ search.value=model||seriesName||brand||"";
  search.dispatchEvent(new Event("input",{bubbles:true}));
  if(search.value)productGrid.scrollIntoView({behavior:"smooth",block:"start"});
 }
