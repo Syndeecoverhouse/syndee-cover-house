@@ -184,6 +184,9 @@ function addModelGroup(modelId="",seriesId="",variants=[]){
  group.querySelector("[data-remove-model]").addEventListener("click",()=>{group.remove();if(!$("variantRows").children.length)addModelGroup();});
  $("variantRows").appendChild(group);
  if(variants.length)variants.forEach(v=>addVariantRow(group,v));else addVariantRow(group);
+ const details=group.querySelector("[data-colour-rows]");
+ details.classList.add("hidden");
+ group.querySelector("[data-toggle-details]").textContent="Manage details";
  updateVariantCategoryUI();return group;
 }
 function resetEditor(){
