@@ -34,6 +34,7 @@ async function createCatalogueEntry(type,name,brandId="",seriesId=""){
 }
 function populateGroupCatalogue(group,seriesId="",modelId=""){
  const brandId=$("productBrand").value,series=group.querySelector('[data-group-field="series"]'),model=group.querySelector('[data-group-field="model"]');
+ if(!seriesId&&modelId){const known=phoneCatalogue.models.find(item=>item.id===modelId);if(known)seriesId=known.series_id||"";}
  const seriesOptions=phoneCatalogue.series.filter(item=>item.brand_id===brandId);
  series.innerHTML='<option value="">Unassigned / no series</option>'+seriesOptions.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.name)+'</option>').join("");
  const chosenSeries=seriesOptions.some(item=>item.id===seriesId)?seriesId:"";
@@ -105,7 +106,8 @@ function updateModelSummary(group){
  const modelName=modelSelect.selectedOptions[0]?.textContent||"Phone model not selected";
  const rows=[...group.querySelector("[data-colour-rows]").children];
  const prices=rows.map(row=>Number(row.querySelector('[data-field="price"]').value)||0).filter(Boolean);
- const stock=rows.reduce((sum,row)=>{const value=row.querySelector('[data-field="stock"]').value;return sum+(value===""?0:Number(value));},0);
+ const stockValues=rows.map(row=>row.querySelector('[data-field="stock"]').value);
+ const stock=stockValues.every(value=>value==="")?"Not set":stockValues.reduce((sum,value)=>sum+(value===""?0:Number(value)),0);
  group.querySelector("[data-model-summary]").textContent=rows.length?(modelName+" · From "+money(Math.min(...prices))+" · Stock "+stock):modelName;
 }
 function updateVariantCategoryUI(){
