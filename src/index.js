@@ -204,13 +204,17 @@ async function ensurePhoneCatalogue(db) {
 
 
 async function readFamilies(db, activeOnly=false) {
-  const [familyRows,variantRows,legacyImageRows,galleryRows] = await Promise.all([
+  const [familyRows,variantRows,legacyImageRows,galleryRows,brandRows,modelRows] = await Promise.all([
     db.prepare("SELECT id,data,thumbnail,thumbnail_type,video,video_url,video_poster FROM store_product_families ORDER BY created_at DESC").all(),
     db.prepare("SELECT id,family_id,data,image,thumbnail FROM store_product_variants ORDER BY created_at ASC").all(),
     db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all(),
-    db.prepare("SELECT id,variant_id,sort_order FROM store_variant_gallery_images ORDER BY sort_order ASC,created_at ASC").all()
+    db.prepare("SELECT id,variant_id,sort_order FROM store_variant_gallery_images ORDER BY sort_order ASC,created_at ASC").all(),
+    db.prepare("SELECT id,name,name_key FROM store_phone_brands").all(),
+    db.prepare("SELECT id,brand_id,series_id,name,name_key FROM store_phone_models").all()
   ]);
   const legacyImageIds = new Set(legacyImageRows.results.map(row=>row.id));
+  const brandByKey=new Map(brandRows.results.map(row=>[row.name_key,row]));
+  const modelByBrandAndKey=new Map(modelRows.results.map(row=>[row.brand_id+"|"+row.name_key,row]));
   const galleryByVariant = new Map();
   for (const image of galleryRows.results) {
     if (!galleryByVariant.has(image.variant_id)) galleryByVariant.set(image.variant_id,[]);
@@ -229,7 +233,15 @@ async function readFamilies(db, activeOnly=false) {
   }
   return familyRows.results.map(row => {
     const family = JSON.parse(row.data);
+    const brandKey=String(family.brand||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+    const brand=brandByKey.get(brandKey);
+    if(brand)family.brandId=brand.id;
     const variants = byFamily.get(row.id) || [];
+    for(const variant of variants){
+      const modelKey=String(variant.model||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+      const model=brand?modelByBrandAndKey.get(brand.id+"|"+modelKey):null;
+      if(model){variant.modelId=model.id;variant.seriesId=model.series_id||null;variant.model=model.name;}
+    }
     const models = [...new Set(variants.map(v=>v.model))];
     const thumbnail=row.thumbnail?"/api/family-thumbnail-image/"+encodeURIComponent(row.id):"";
     const video=(row.video_url||row.video)?"/api/family-video/"+encodeURIComponent(row.id):"";
