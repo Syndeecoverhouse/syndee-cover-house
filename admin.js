@@ -25,15 +25,15 @@ async function loadPhoneCatalogue(){
  const select=$("productBrand"),current=select.value;
  select.innerHTML='<option value="">Select brand</option>'+phoneCatalogue.brands.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.name)+'</option>').join("");
  if(phoneCatalogue.brands.some(item=>item.id===current))select.value=current;
- [...$("variantRows").children].forEach(row=>populateVariantCatalogue(row,row.querySelector('[data-field="series"]').value,row.querySelector('[data-field="model"]').value));
+ [...$("variantRows").children].forEach(group=>populateGroupCatalogue(group,group.querySelector('[data-group-field="series"]').value,group.querySelector('[data-group-field="model"]').value));
 }
 async function createCatalogueEntry(type,name,brandId="",seriesId=""){
  const result=await api("/api/admin/phone-catalogue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type,name,brandId,seriesId})});
  await loadPhoneCatalogue();
  return result.item;
 }
-function populateVariantCatalogue(row,seriesId="",modelId=""){
- const brandId=$("productBrand").value,series=row.querySelector('[data-field="series"]'),model=row.querySelector('[data-field="model"]');
+function populateGroupCatalogue(group,seriesId="",modelId=""){
+ const brandId=$("productBrand").value,series=group.querySelector('[data-group-field="series"]'),model=group.querySelector('[data-group-field="model"]');
  const seriesOptions=phoneCatalogue.series.filter(item=>item.brand_id===brandId);
  series.innerHTML='<option value="">Unassigned / no series</option>'+seriesOptions.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.name)+'</option>').join("");
  const chosenSeries=seriesOptions.some(item=>item.id===seriesId)?seriesId:"";
@@ -43,12 +43,12 @@ function populateVariantCatalogue(row,seriesId="",modelId=""){
  if(models.some(item=>item.id===modelId))model.value=modelId;
 }
 $("productBrand").addEventListener("change",()=>{
- [...$("variantRows").children].forEach(row=>populateVariantCatalogue(row));
+ [...$("variantRows").children].forEach(group=>populateGroupCatalogue(group));
 });
 $("addBrandButton").addEventListener("click",async()=>{
  const name=prompt("Enter the new phone brand name:");
  if(!name||!name.trim())return;
- try{const item=await createCatalogueEntry("brand",name.trim());$("productBrand").value=item.id;[...$("variantRows").children].forEach(row=>populateVariantCatalogue(row));}
+ try{const item=await createCatalogueEntry("brand",name.trim());$("productBrand").value=item.id;[...$("variantRows").children].forEach(group=>populateGroupCatalogue(group));}
  catch(err){alert(err.message);}
 });
 
