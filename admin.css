@@ -40,3 +40,15 @@
 .variant-catalogue-fields select{margin-top:6px}
 .variant-catalogue-fields .add-catalogue-entry{padding:10px 11px;white-space:nowrap}
 @media(max-width:560px){.variant-catalogue-fields{grid-template-columns:1fr}.variant-catalogue-fields .add-catalogue-entry{justify-self:start}}
+
+/* Group compatible phone models; each model contains colour-specific variants. */
+.model-group{border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden}
+.model-group-top{padding:14px;background:#f8f7f4;border-bottom:1px solid var(--line)}
+.model-group .variant-catalogue-fields{background:transparent;border:0;padding:0}
+.model-group-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.model-summary{font-size:12px;color:var(--muted);font-weight:600;flex:1}
+.model-colour-rows{display:grid;gap:12px;padding:14px}
+.model-colour-rows:empty{display:none}
+.model-colour-rows .variant-row{background:#fff;border:1px solid #eee;padding:13px}
+.model-group .remove-variant{border:1px solid #e6caca;background:#fff7f7;color:#8c3434;border-radius:6px;padding:10px;cursor:pointer}
+@media(max-width:700px){.model-group-top{padding:11px}.model-colour-rows{padding:10px}.model-group-actions{align-items:flex-start}}
