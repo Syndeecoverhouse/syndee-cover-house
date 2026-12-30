@@ -303,7 +303,6 @@ async function saveFamily(db, form, existingId=null) {
     thumbnailBytes=await thumbnailFile.arrayBuffer();thumbnailType=thumbnailFile.type;
   }
   const oldFamilyImage=await db.prepare("SELECT thumbnail,thumbnail_type,video,video_type,video_url,video_file_id,video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(familyId).first();
-  if(!thumbnailBytes&&oldFamilyImage?.thumbnail){thumbnailBytes=oldFamilyImage.thumbnail;thumbnailType=oldFamilyImage.thumbnail_type;}
   const videoExpected=String(form.get("familyVideoExpected")||"false")==="true";
   const removeVideo=String(form.get("familyVideoRemove")||"false")==="true";
   const videoUrl=String(form.get("familyVideoUrl")||"").trim();
@@ -317,7 +316,6 @@ async function saveFamily(db, form, existingId=null) {
   }
   if(posterExpected&&(!posterFile||typeof posterFile.arrayBuffer!=="function"||!posterFile.size)) throw new Error("The selected video thumbnail did not reach the server. Please capture the frame again and retry.");
   let videoBytes=null,videoType=null;
-  if(!videoExpected&&!removeVideo&&!oldFamilyImage?.video_url&&oldFamilyImage?.video){videoBytes=oldFamilyImage.video;videoType=oldFamilyImage.video_type;}
   const savedVideoUrl=videoExpected?videoUrl:(removeVideo?null:(oldFamilyImage?.video_url||null));
   const savedVideoFileId=videoExpected?videoFileId:(removeVideo?null:(oldFamilyImage?.video_file_id||null));
   let posterBytes=null,posterType=null;
@@ -325,7 +323,7 @@ async function saveFamily(db, form, existingId=null) {
     if(posterFile.size>MAX_IMAGE_BYTES) throw new Error("Video thumbnail is too large. Please capture a smaller frame.");
     if(!["image/jpeg","image/png","image/webp"].includes(posterFile.type)) throw new Error("Video thumbnail must be JPG, PNG or WebP.");
     posterBytes=await posterFile.arrayBuffer();posterType=posterFile.type;
-  } else if(!videoExpected&&!removeVideo&&oldFamilyImage?.video_poster){posterBytes=oldFamilyImage.video_poster;posterType=oldFamilyImage.video_poster_type;}
+  }
   if((videoExpected||videoBytes)&&!posterBytes) throw new Error("Please scrub to a good moment in the video and click Capture this frame for the video thumbnail.");
   await db.prepare("INSERT INTO store_product_families (id,data,thumbnail,thumbnail_type,video,video_type,video_url,video_file_id,video_poster,video_poster_type,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET data=excluded.data,thumbnail=COALESCE(excluded.thumbnail,store_product_families.thumbnail),thumbnail_type=COALESCE(excluded.thumbnail_type,store_product_families.thumbnail_type),video=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video,store_product_families.video) END,video_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_type,store_product_families.video_type) END,video_url=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_url,store_product_families.video_url) END,video_file_id=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_file_id,store_product_families.video_file_id) END,video_poster=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_poster,store_product_families.video_poster) END,video_poster_type=CASE WHEN ?=1 THEN NULL ELSE COALESCE(excluded.video_poster_type,store_product_families.video_poster_type) END,updated_at=CURRENT_TIMESTAMP").bind(familyId,JSON.stringify(family),thumbnailBytes,thumbnailType,videoBytes,videoType,savedVideoUrl,savedVideoFileId,posterBytes,posterType,(removeVideo||videoExpected)?1:0,(removeVideo||videoExpected)?1:0,removeVideo?1:0,removeVideo?1:0,removeVideo?1:0,removeVideo?1:0).run();
   const keep=[];
@@ -353,8 +351,6 @@ async function saveFamily(db, form, existingId=null) {
       bytes=await file.arrayBuffer(); type=file.type;
     }
     const old=await db.prepare("SELECT image,image_type,thumbnail,thumbnail_type FROM store_product_variants WHERE id=?").bind(v.id).first();
-    if(!bytes && old?.image){bytes=old.image;type=old.image_type;}
-    if(!thumbnailBytes && old?.thumbnail){thumbnailBytes=old.thumbnail;thumbnailType=old.thumbnail_type;}
     await db.prepare("INSERT INTO store_product_variants (id,family_id,data,image,image_type,thumbnail,thumbnail_type,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET family_id=excluded.family_id,data=excluded.data,image=COALESCE(excluded.image,store_product_variants.image),image_type=COALESCE(excluded.image_type,store_product_variants.image_type),thumbnail=COALESCE(excluded.thumbnail,store_product_variants.thumbnail),thumbnail_type=COALESCE(excluded.thumbnail_type,store_product_variants.thumbnail_type),updated_at=CURRENT_TIMESTAMP")
       .bind(v.id,familyId,JSON.stringify(v),bytes,type,thumbnailBytes,thumbnailType).run();
     if(bytes){
