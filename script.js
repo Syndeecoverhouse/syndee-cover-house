@@ -11,7 +11,7 @@ const findVariant=id=>{for(const p of products){const v=(p.variants||[]).find(x=
 function render(){
  const q=$("search").value.toLowerCase();
  const list=products.filter(p=>(category==="All"||p.category===category)&&
-  (p.name+" "+p.category+" "+p.brand+" "+(p.models||[]).join(" ")+" "+variants(p).map(v=>v.colour+" "+v.model).join(" ")).toLowerCase().includes(q));
+  (p.name+" "+p.category+" "+p.brand+" "+(p.models||[]).join(" ")+" "+variants(p).map(v=>v.colour+" "+v.model+" "+(v.seriesName||"")).join(" ")).toLowerCase().includes(q));
  $("products").innerHTML=list.length?list.map(p=>{
   const available=variants(p),first=available[0]||((p.variants||[])[0]),prices=available.map(v=>Number(v.price)||0);
   const min=prices.length?Math.min(...prices):0,regular=available.find(v=>v.regularPrice>v.price)?.regularPrice;
