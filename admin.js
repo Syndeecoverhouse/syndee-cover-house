@@ -173,6 +173,11 @@ function addModelGroup(modelId="",seriesId="",variants=[]){
   const name=prompt("Enter the exact phone model name:");if(!name||!name.trim())return;
   try{const item=await createCatalogueEntry("model",name.trim(),brandId,seriesId);populateGroupCatalogue(group,seriesId,item.id);}catch(err){alert(err.message);}
  });
+ group.querySelector("[data-toggle-details]").addEventListener("click",event=>{
+  const details=group.querySelector("[data-colour-rows]");
+  details.classList.toggle("hidden");
+  event.currentTarget.textContent=details.classList.contains("hidden")?"Manage details":"Hide details";
+ });
  group.querySelector("[data-add-colour]").addEventListener("click",()=>addVariantRow(group));
  group.querySelector("[data-remove-model]").addEventListener("click",()=>{group.remove();if(!$("variantRows").children.length)addModelGroup();});
  $("variantRows").appendChild(group);
