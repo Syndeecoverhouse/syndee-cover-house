@@ -507,9 +507,21 @@ export default {
             const brand=await env.DB.prepare("SELECT id FROM store_phone_brands WHERE id=?").bind(brandId).first();
             if(!brand)return json({error:"Select a valid brand first."},400);
             if(seriesId){const series=await env.DB.prepare("SELECT id,brand_id FROM store_phone_series WHERE id=?").bind(seriesId).first();if(!series||series.brand_id!==brandId)return json({error:"Select a series belonging to this brand."},400);}
+            let row=await env.DB.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models WHERE brand_id=? AND name_key=?").bind(brandId,key).first();
+            if(row){
+              if(seriesId&&!row.series_id){
+                await env.DB.prepare("UPDATE store_phone_models SET series_id=? WHERE id=? AND series_id IS NULL").bind(seriesId,row.id).run();
+                row=await env.DB.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models WHERE id=?").bind(row.id).first();
+              } else if(seriesId&&row.series_id!==seriesId) {
+                return json({error:"This phone model is already assigned to another series. Select it under its existing series instead."},409);
+              } else if(!seriesId&&row.series_id) {
+                return json({error:"This phone model is already assigned to a series. Select that series to use it."},409);
+              }
+              return json({ok:true,item:row,existing:true});
+            }
             const id="model-"+slug(brandId+"-"+name);
-            await env.DB.prepare("INSERT OR IGNORE INTO store_phone_models (id,brand_id,series_id,name,name_key) VALUES (?,?,?,?,?)").bind(id,brandId,seriesId,name,key).run();
-            const row=await env.DB.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models WHERE brand_id=? AND name_key=?").bind(brandId,key).first();
+            await env.DB.prepare("INSERT INTO store_phone_models (id,brand_id,series_id,name,name_key) VALUES (?,?,?,?,?)").bind(id,brandId,seriesId,name,key).run();
+            row=await env.DB.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models WHERE id=?").bind(id).first();
             return json({ok:true,item:row});
           }
           return json({error:"Unknown catalogue entry type."},400);
