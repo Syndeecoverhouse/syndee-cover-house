@@ -49,16 +49,30 @@
           <label class="wide">Product description<textarea id="productDescription" name="description" rows="3" placeholder="Optional product details"></textarea></label>
         </div>
         <div class="variant-heading">
-          <div><h3 id="variantHeadingTitle">Phone models, colours and prices</h3><p id="variantHeadingHelp" class="muted">For phone covers, each row is one exact phone model + colour combination. Set a different price, stock and photo for each one.</p></div>
-          <button id="addVariantButton" class="secondary" type="button">＋ Add model / colour</button>
+          <div><h3 id="variantHeadingTitle">Compatible phone models</h3><p id="variantHeadingHelp" class="muted">Add each compatible model once. Expand it to manage colours, prices, stock and photos separately.</p></div>
+          <button id="addVariantButton" class="secondary" type="button">＋ Add phone model</button>
         </div>
         <div class="family-thumbnail-field"><label>Product thumbnail (one photo for this product listing)<input id="familyThumbnail" type="file" accept="image/jpeg,image/png,image/webp"></label><img id="familyThumbnailPreview" class="image-preview hidden" alt="Product thumbnail preview"><small class="muted">This single thumbnail is shared by all phone models and colours. Model/colour-specific photos go in the gallery below.</small></div>
         <div class="family-video-field"><label>Product video (one optional MP4 video for this listing)<input id="familyVideo" type="file" accept="video/mp4"></label><video id="familyVideoPreview" class="video-preview hidden" controls playsinline preload="metadata"></video><div class="video-seek-tools"><label for="videoSeek">Jump to a specific part of the video</label><input id="videoSeek" type="range" min="0" max="1000" step="1" value="0" disabled><span id="videoTime">0:00 / 0:00</span></div><div class="video-frame-tools"><button id="captureVideoFrame" class="secondary" type="button" disabled>Capture this frame for video thumbnail</button><small id="videoFrameHelp" class="muted">Choose a video, move its timeline to your favourite moment, then capture that frame.</small><img id="familyVideoPosterPreview" class="image-preview hidden" alt="Selected video thumbnail"></div><button id="removeFamilyVideo" class="secondary hidden" type="button">Remove existing video</button><small class="muted">One video is shared by every phone model and colour. It appears after the product photos. MP4 only, maximum 10 MB. Videos upload directly to ImageKit, not the database.</small></div>
         <div id="variantRows" class="variant-rows"></div>
+        <template id="modelGroupTemplate">
+          <section class="model-group">
+            <div class="model-group-top">
+              <div class="variant-catalogue-fields">
+                <label>Series<select data-group-field="series"><option value="">Select series</option></select></label>
+                <button type="button" class="secondary add-catalogue-entry" data-add-series>＋ Add new series</button>
+                <label>Compatible phone model<select data-group-field="model" required><option value="">Select model</option></select></label>
+                <button type="button" class="secondary add-catalogue-entry" data-add-model>＋ Add / assign model</button>
+                <small class="muted">Choose one model for this row. Add another row for another compatible model.</small>
+              </div>
+              <div class="model-group-actions"><span class="model-summary" data-model-summary>Set model details below</span><button type="button" class="secondary" data-add-colour>＋ Add colour</button><button type="button" class="remove-variant" data-remove-model>Remove model</button></div>
+            </div>
+            <div class="model-colour-rows" data-colour-rows></div>
+          </section>
+        </template>
         <template id="variantTemplate">
           <div class="variant-row">
             <input type="hidden" data-field="id">
-            <div class="variant-catalogue-fields"><label>Series<select data-field="series"><option value="">Select series</option></select></label><button type="button" class="secondary add-catalogue-entry" data-add-series>＋ Add new series</button><label>Phone model<select data-field="model" required><option value="">Select model</option></select></label><button type="button" class="secondary add-catalogue-entry" data-add-model>＋ Add / assign model</button><small class="muted">Existing models are reused automatically, even if spacing or letter case differs. Enter an existing model name here to assign it to this series.</small></div>
             <label data-colour-label>Colour<input data-field="colour" placeholder="Black" required></label>
             <label>Offer price (৳)<input data-field="price" type="number" min="1" step="1" value="850" required></label>
             <label>Regular price (৳)<input data-field="regularPrice" type="number" min="0" step="1" value="1150"></label>
@@ -68,7 +82,7 @@
             <label class="variant-photo">Additional photos<input data-field="images" type="file" accept="image/jpeg,image/png,image/webp" multiple><small>Choose multiple photos for this exact model and colour.</small></label>
             <div data-field="gallery" class="variant-gallery"></div>
             <label class="variant-active"><input data-field="active" type="checkbox" checked> Available</label>
-            <button class="remove-variant" type="button" data-remove-variant>Remove this combination</button>
+            <button class="remove-variant" type="button" data-remove-variant>Remove colour</button>
           </div>
         </template>
         <label class="check-label wide"><input id="productActive" name="active" type="checkbox" checked> Show this product family on the website</label>
