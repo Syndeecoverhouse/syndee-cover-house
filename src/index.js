@@ -159,17 +159,64 @@ async function ensureTables(db) {
     await db.prepare("INSERT OR IGNORE INTO store_catalogue_migrations (version) VALUES (?)")
       .bind("product-families-v1").run();
   }
+  await ensurePhoneCatalogue(db);
+
+async function ensurePhoneCatalogue(db) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_phone_brands (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_phone_series (
+    id TEXT PRIMARY KEY, brand_id TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(brand_id,name_key), FOREIGN KEY(brand_id) REFERENCES store_phone_brands(id)
+  )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS store_phone_models (
+    id TEXT PRIMARY KEY, brand_id TEXT NOT NULL, series_id TEXT, name TEXT NOT NULL, name_key TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(brand_id,name_key), FOREIGN KEY(brand_id) REFERENCES store_phone_brands(id),
+    FOREIGN KEY(series_id) REFERENCES store_phone_series(id)
+  )`).run();
+  const families=await db.prepare("SELECT data FROM store_product_families").all();
+  const variants=await db.prepare("SELECT family_id,data FROM store_product_variants").all();
+  const brandIds=new Map();
+  for(const row of families.results){
+    const family=JSON.parse(row.data),name=String(family.brand||"").trim();
+    if(!name)continue;
+    const key=name.toLowerCase().replace(/[^a-z0-9]/g,"");
+    const id="brand-"+slug(name);
+    await db.prepare("INSERT OR IGNORE INTO store_phone_brands (id,name,name_key) VALUES (?,?,?)").bind(id,name,key).run();
+    const saved=await db.prepare("SELECT id,name FROM store_phone_brands WHERE name_key=?").bind(key).first();
+    if(saved)brandIds.set(name,saved);
+  }
+  const familyBrand=new Map();
+  for(const row of families.results){const f=JSON.parse(row.data);if(f.brand)familyBrand.set(row.id,f.brand);}
+  for(const row of variants.results){
+    const v=JSON.parse(row.data),brandName=familyBrand.get(row.family_id),brand=brandIds.get(brandName);
+    if(!brand||!String(v.model||"").trim())continue;
+    const modelName=String(v.model).trim(),key=modelName.toLowerCase().replace(/[^a-z0-9]/g,"");
+    const id="model-"+slug(brand.name+"-"+modelName);
+    await db.prepare("INSERT OR IGNORE INTO store_phone_models (id,brand_id,series_id,name,name_key) VALUES (?,?,NULL,?,?)").bind(id,brand.id,modelName,key).run();
+  }
+}
+
 }
 
 
 async function readFamilies(db, activeOnly=false) {
-  const [familyRows,variantRows,legacyImageRows,galleryRows] = await Promise.all([
+  const [familyRows,variantRows,legacyImageRows,galleryRows,brandRows,modelRows,seriesRows] = await Promise.all([
     db.prepare("SELECT id,data,thumbnail,thumbnail_type,video,video_url,video_poster FROM store_product_families ORDER BY created_at DESC").all(),
     db.prepare("SELECT id,family_id,data,image,thumbnail FROM store_product_variants ORDER BY created_at ASC").all(),
     db.prepare("SELECT id FROM store_products WHERE image IS NOT NULL").all(),
-    db.prepare("SELECT id,variant_id,sort_order FROM store_variant_gallery_images ORDER BY sort_order ASC,created_at ASC").all()
+    db.prepare("SELECT id,variant_id,sort_order FROM store_variant_gallery_images ORDER BY sort_order ASC,created_at ASC").all(),
+    db.prepare("SELECT id,name,name_key FROM store_phone_brands").all(),
+    db.prepare("SELECT id,brand_id,series_id,name,name_key FROM store_phone_models").all(),
+    db.prepare("SELECT id,name FROM store_phone_series").all()
   ]);
   const legacyImageIds = new Set(legacyImageRows.results.map(row=>row.id));
+  const brandByKey=new Map(brandRows.results.map(row=>[row.name_key,row]));
+  const modelByBrandAndKey=new Map(modelRows.results.map(row=>[row.brand_id+"|"+row.name_key,row]));
+  const seriesById=new Map(seriesRows.results.map(row=>[row.id,row]));
   const galleryByVariant = new Map();
   for (const image of galleryRows.results) {
     if (!galleryByVariant.has(image.variant_id)) galleryByVariant.set(image.variant_id,[]);
@@ -188,7 +235,15 @@ async function readFamilies(db, activeOnly=false) {
   }
   return familyRows.results.map(row => {
     const family = JSON.parse(row.data);
+    const brandKey=String(family.brand||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+    const brand=brandByKey.get(brandKey);
+    if(brand)family.brandId=brand.id;
     const variants = byFamily.get(row.id) || [];
+    for(const variant of variants){
+      const modelKey=String(variant.model||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+      const model=brand?modelByBrandAndKey.get(brand.id+"|"+modelKey):null;
+      if(model){variant.modelId=model.id;variant.seriesId=model.series_id||null;variant.seriesName=model.series_id?(seriesById.get(model.series_id)?.name||""):"";variant.model=model.name;}
+    }
     const models = [...new Set(variants.map(v=>v.model))];
     const thumbnail=row.thumbnail?"/api/family-thumbnail-image/"+encodeURIComponent(row.id):"";
     const video=(row.video_url||row.video)?"/api/family-video/"+encodeURIComponent(row.id):"";
@@ -197,43 +252,47 @@ async function readFamilies(db, activeOnly=false) {
   }).filter(f=>!activeOnly || f.active !== false);
 }
 
-function parseVariants(value, category) {
+async function parseVariants(value, category, db, brandId) {
   let variants;
   try { variants = JSON.parse(String(value || "[]")); } catch (_) { throw new Error("Product variants are not valid."); }
   if (!Array.isArray(variants) || !variants.length || variants.length > 500) throw new Error("Add at least one model and colour combination.");
+  const brand=await db.prepare("SELECT id,name FROM store_phone_brands WHERE id=?").bind(brandId).first();
+  if(!brand)throw new Error("Please select a valid phone brand.");
   const seen = new Set();
   const colourRequired = !["Screen Protectors","Camera Protectors"].includes(category);
-  return variants.map((v,i) => {
-    const model = String(v.model || "").trim();
-    const colour = String(v.colour || "").trim();
-    const price = Number(v.price);
-    const regularPrice = Number(v.regularPrice || 0);
-    const stock = v.stock === "" || v.stock === null || v.stock === undefined ? null : Number(v.stock);
-    if (!model || (colourRequired && !colour) || !Number.isFinite(price) || price <= 0 || !Number.isFinite(regularPrice) || regularPrice < 0 || (stock !== null && (!Number.isInteger(stock) || stock < 0))) throw new Error(colourRequired ? "Each phone cover variant needs a model, colour, valid prices and a non-negative stock quantity." : "Each protector variant needs a phone model, valid prices and a non-negative stock quantity.");
-    const key = model.toLowerCase()+"|"+colour.toLowerCase();
-    if (seen.has(key)) throw new Error("A model and colour combination is duplicated.");
+  const output=[];
+  for(const v of variants){
+    const modelId=String(v.modelId||"");
+    const modelRow=await db.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models WHERE id=?").bind(modelId).first();
+    if(!modelRow||modelRow.brand_id!==brand.id)throw new Error("Select a phone model from the chosen brand catalogue.");
+    const model=modelRow.name,colour=String(v.colour||"").trim();
+    const price=Number(v.price),regularPrice=Number(v.regularPrice||0);
+    const stock=v.stock===""||v.stock===null||v.stock===undefined?null:Number(v.stock);
+    if((colourRequired&&!colour)||!Number.isFinite(price)||price<=0||!Number.isFinite(regularPrice)||regularPrice<0||(stock!==null&&(!Number.isInteger(stock)||stock<0)))throw new Error(colourRequired?"Each phone cover variant needs a model, colour, valid prices and a non-negative stock quantity.":"Each protector variant needs a phone model, valid prices and a non-negative stock quantity.");
+    const key=modelId+"|"+colour.toLowerCase();
+    if(seen.has(key))throw new Error("A model and colour combination is duplicated.");
     seen.add(key);
-    return {
-      id:String(v.id || crypto.randomUUID()),model,colour,price,regularPrice,
-      sku:String(v.sku || ("SCH-"+slug(model)+(colour?"-"+slug(colour):"")+"-"+Math.random().toString(36).slice(2,7))).toUpperCase(),
-      stock,active:v.active !== false,
-      imageProductId:v.imageProductId || null,legacyImage:v.legacyImage || "",imageExpected:v.imageExpected === true,thumbnailExpected:v.thumbnailExpected === true
-    };
-  });
+    output.push({id:String(v.id||crypto.randomUUID()),modelId,model,seriesId:modelRow.series_id||null,colour,price,regularPrice,
+      sku:String(v.sku||("SCH-"+slug(model)+(colour?"-"+slug(colour):"")+"-"+Math.random().toString(36).slice(2,7))).toUpperCase(),
+      stock,active:v.active!==false,imageProductId:v.imageProductId||null,legacyImage:v.legacyImage||"",imageExpected:v.imageExpected===true,thumbnailExpected:v.thumbnailExpected===true});
+  }
+  return output;
 }
 
 async function saveFamily(db, form, existingId=null) {
   const name=String(form.get("name")||"").trim();
   const category=String(form.get("category")||"").trim();
-  const brand=String(form.get("brand")||"").trim();
-  if(!name||!category||!brand) throw new Error("Product name, category and brand are required.");
+  const brandId=String(form.get("brandId")||"").trim();
+  const brandRow=await db.prepare("SELECT id,name FROM store_phone_brands WHERE id=?").bind(brandId).first();
+  const brand=brandRow?.name||"";
+  if(!name||!category||!brand) throw new Error("Product name, category and a catalogue brand are required.");
   const familyId=existingId || "family-"+crypto.randomUUID();
   const existing=existingId ? await db.prepare("SELECT data,video,video_type,video_url,video_file_id,video_poster,video_poster_type FROM store_product_families WHERE id=?").bind(existingId).first() : null;
   if(existingId && !existing) throw new Error("Product family not found.");
   const previous=existing ? JSON.parse(existing.data) : {};
   const active=String(form.get("active") ?? (previous.active===false?"false":"true"))==="true";
-  const family={id:familyId,name,category,brand,tag:String(form.get("tag")||"").trim(),description:String(form.get("description")||"").trim(),active};
-  const variants=parseVariants(form.get("variants"),category);
+  const family={id:familyId,name,category,brand,brandId,tag:String(form.get("tag")||"").trim(),description:String(form.get("description")||"").trim(),active};
+  const variants=await parseVariants(form.get("variants"),category,db,brandId);
   const thumbnailFile=form.get("familyThumbnail");
   const thumbnailExpected=String(form.get("familyThumbnailExpected")||"false")==="true";
   if(thumbnailExpected&&(!thumbnailFile||typeof thumbnailFile.arrayBuffer!=="function"||!thumbnailFile.size)) throw new Error("The selected product thumbnail did not reach the server. Please choose it again and retry.");
@@ -413,6 +472,62 @@ export default {
           return json({token,expire,signature,publicKey:env.IMAGEKIT_PUBLIC_KEY},200,{"Cache-Control":"no-store"});
         }
 
+
+        if (url.pathname === "/api/admin/phone-catalogue" && request.method === "GET") {
+          if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          const [brands,series,models]=await Promise.all([
+            env.DB.prepare("SELECT id,name FROM store_phone_brands ORDER BY name COLLATE NOCASE").all(),
+            env.DB.prepare("SELECT id,brand_id,name FROM store_phone_series ORDER BY name COLLATE NOCASE").all(),
+            env.DB.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models ORDER BY name COLLATE NOCASE").all()
+          ]);
+          return json({brands:brands.results,series:series.results,models:models.results},200,{"Cache-Control":"no-store"});
+        }
+        if (url.pathname === "/api/admin/phone-catalogue" && request.method === "POST") {
+          if(!await validSession(request,env)) return json({error:"Please sign in again."},401);
+          if(!sameOrigin(request)) return json({error:"Request origin rejected."},403);
+          const body=await request.json(),type=String(body.type||""),name=String(body.name||"").trim();
+          if(!name||name.length>80) return json({error:"Enter a name up to 80 characters."},400);
+          const key=name.toLowerCase().replace(/[^a-z0-9]/g,"");
+          if(!key) return json({error:"Enter a valid name."},400);
+          if(type==="brand"){
+            const id="brand-"+slug(name);
+            await env.DB.prepare("INSERT OR IGNORE INTO store_phone_brands (id,name,name_key) VALUES (?,?,?)").bind(id,name,key).run();
+            const row=await env.DB.prepare("SELECT id,name FROM store_phone_brands WHERE name_key=?").bind(key).first();
+            return json({ok:true,item:row,duplicate:row?.name!==name});
+          }
+          if(type==="series"){
+            const brandId=String(body.brandId||"");
+            const brand=await env.DB.prepare("SELECT id FROM store_phone_brands WHERE id=?").bind(brandId).first();
+            if(!brand)return json({error:"Select a valid brand first."},400);
+            const id="series-"+slug(brandId+"-"+name);
+            await env.DB.prepare("INSERT OR IGNORE INTO store_phone_series (id,brand_id,name,name_key) VALUES (?,?,?,?)").bind(id,brandId,name,key).run();
+            const row=await env.DB.prepare("SELECT id,brand_id,name FROM store_phone_series WHERE brand_id=? AND name_key=?").bind(brandId,key).first();
+            return json({ok:true,item:row});
+          }
+          if(type==="model"){
+            const brandId=String(body.brandId||""),seriesId=String(body.seriesId||"")||null;
+            const brand=await env.DB.prepare("SELECT id FROM store_phone_brands WHERE id=?").bind(brandId).first();
+            if(!brand)return json({error:"Select a valid brand first."},400);
+            if(seriesId){const series=await env.DB.prepare("SELECT id,brand_id FROM store_phone_series WHERE id=?").bind(seriesId).first();if(!series||series.brand_id!==brandId)return json({error:"Select a series belonging to this brand."},400);}
+            let row=await env.DB.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models WHERE brand_id=? AND name_key=?").bind(brandId,key).first();
+            if(row){
+              if(seriesId&&!row.series_id){
+                await env.DB.prepare("UPDATE store_phone_models SET series_id=? WHERE id=? AND series_id IS NULL").bind(seriesId,row.id).run();
+                row=await env.DB.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models WHERE id=?").bind(row.id).first();
+              } else if(seriesId&&row.series_id!==seriesId) {
+                return json({error:"This phone model is already assigned to another series. Select it under its existing series instead."},409);
+              } else if(!seriesId&&row.series_id) {
+                return json({error:"This phone model is already assigned to a series. Select that series to use it."},409);
+              }
+              return json({ok:true,item:row,existing:true});
+            }
+            const id="model-"+slug(brandId+"-"+name);
+            await env.DB.prepare("INSERT INTO store_phone_models (id,brand_id,series_id,name,name_key) VALUES (?,?,?,?,?)").bind(id,brandId,seriesId,name,key).run();
+            row=await env.DB.prepare("SELECT id,brand_id,series_id,name FROM store_phone_models WHERE id=?").bind(id).first();
+            return json({ok:true,item:row});
+          }
+          return json({error:"Unknown catalogue entry type."},400);
+        }
 
         // New family-and-variant catalogue API.
         if (url.pathname === "/api/products" && request.method === "GET") {

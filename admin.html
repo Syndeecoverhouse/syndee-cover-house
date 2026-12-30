@@ -44,7 +44,7 @@
         <div class="form-grid">
           <label class="wide">Product design / name<input id="productName" name="name" placeholder="e.g. Premium Leather MagSafe Cover" required maxlength="140"></label>
           <label>Category<select id="productCategory" name="category" required><option value="Phone Covers">Phone covers</option><option value="Screen Protectors">Screen protectors</option><option value="Camera Protectors">Camera protectors</option><option value="Other Accessories">Other accessories</option></select></label>
-          <label>Brand<input id="productBrand" name="brand" placeholder="e.g. Vivo" required maxlength="60"></label>
+          <div class="catalogue-picker"><label for="productBrand">Brand</label><select id="productBrand" required><option value="">Loading brands…</option></select><button id="addBrandButton" class="secondary" type="button">＋ Add new brand</button></div>
           <label class="wide">Offer label<input id="productTag" name="tag" placeholder="e.g. Special Offer" maxlength="40"></label>
           <label class="wide">Product description<textarea id="productDescription" name="description" rows="3" placeholder="Optional product details"></textarea></label>
         </div>
@@ -58,7 +58,7 @@
         <template id="variantTemplate">
           <div class="variant-row">
             <input type="hidden" data-field="id">
-            <label>Phone model<input data-field="model" placeholder="Vivo X300 Pro" required></label>
+            <div class="variant-catalogue-fields"><label>Series<select data-field="series"><option value="">Select series</option></select></label><button type="button" class="secondary add-catalogue-entry" data-add-series>＋ Add new series</button><label>Phone model<select data-field="model" required><option value="">Select model</option></select></label><button type="button" class="secondary add-catalogue-entry" data-add-model>＋ Add new model</button></div>
             <label data-colour-label>Colour<input data-field="colour" placeholder="Black" required></label>
             <label>Offer price (৳)<input data-field="price" type="number" min="1" step="1" value="850" required></label>
             <label>Regular price (৳)<input data-field="regularPrice" type="number" min="0" step="1" value="1150"></label>

@@ -272,9 +272,9 @@ Thoughtfully selected phone covers and screen protection for the devices you lov
 </div>
 
 <div class="finder-controls">
-<select id="phoneModel">
-<option value="">Select your phone model</option>
-</select>
+<select id="phoneBrand" aria-label="Select phone brand"><option value="">Select brand</option></select>
+<select id="phoneSeries" aria-label="Select phone series" disabled><option value="">Select series</option></select>
+<select id="phoneModel" aria-label="Select phone model" disabled><option value="">Select phone model</option></select>
 <button id="clearPhoneModel" type="button">Clear</button>
 </div>
 </div>
@@ -432,40 +432,51 @@ const phoneModel = document.getElementById("phoneModel");
 if (!shop || !productGrid || !search || !phoneModel) return;
 
 // PHONE FINDER
-function refreshPhoneModels(list = products) {
-const current = phoneModel.value;
-phoneModel.innerHTML = '<option value="">Select your phone series</option>';
-[...new Set(list.flatMap(product => product.models || []))].sort().forEach(model => {
-const option = document.createElement("option");
-option.value = model;
-option.textContent = model;
-phoneModel.appendChild(option);
-});
-if ([...phoneModel.options].some(option => option.value === current)) phoneModel.value = current;
+const phoneBrand=document.getElementById("phoneBrand");
+const phoneSeries=document.getElementById("phoneSeries");
+function availableFinderVariants(product){return (product.variants||[]).filter(v=>v.active!==false&&(v.stock===null||v.stock===undefined||Number(v.stock)>0));}
+function refreshPhoneBrands(){
+ const current=phoneBrand.value;
+ const brands=[...new Set(products.filter(p=>availableFinderVariants(p).length).map(p=>p.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+ phoneBrand.innerHTML='<option value="">Select brand</option>'+brands.map(name=>'<option value="'+escapeHTML(name)+'">'+escapeHTML(name)+'</option>').join("");
+ if(brands.includes(current))phoneBrand.value=current;
+ refreshPhoneSeries();
 }
-refreshPhoneModels();
-window.addEventListener("syndee-products-updated", event => {
-  products = event.detail || window.SYNDEE_PRODUCTS || [];
-  refreshPhoneModels(products);
-});
-
-phoneModel.addEventListener("change", () => {
-search.value = phoneModel.value;
-search.dispatchEvent(new Event("input", {bubbles:true}));
-
-if (phoneModel.value) {
-productGrid.scrollIntoView({
-behavior:"smooth",
-block:"start"
-});
+function refreshPhoneSeries(){
+ const brand=phoneBrand.value,current=phoneSeries.value;
+ const variants=products.filter(p=>!brand||p.brand===brand).flatMap(availableFinderVariants);
+ const entries=new Map();
+ variants.forEach(v=>{const id=v.seriesId||"__unassigned",name=v.seriesName||"Other / Unassigned";if(!entries.has(id))entries.set(id,name);});
+ const sorted=[...entries.entries()].sort((a,b)=>a[1].localeCompare(b[1]));
+ phoneSeries.innerHTML='<option value="">Select series</option>'+sorted.map(([id,name])=>'<option value="'+escapeHTML(id)+'">'+escapeHTML(name)+'</option>').join("");
+ if(sorted.some(([id])=>id===current))phoneSeries.value=current;
+ phoneSeries.disabled=!brand||!sorted.length;
+ refreshPhoneModels();
 }
+function refreshPhoneModels(){
+ const brand=phoneBrand.value,series=phoneSeries.value,current=phoneModel.value;
+ const models=[...new Map(products.filter(p=>!brand||p.brand===brand).flatMap(availableFinderVariants).filter(v=>!series||(v.seriesId||"__unassigned")===series).map(v=>[v.model,v.model])).values()].sort((a,b)=>a.localeCompare(b));
+ phoneModel.innerHTML='<option value="">Select phone model</option>'+models.map(model=>'<option value="'+escapeHTML(model)+'">'+escapeHTML(model)+'</option>').join("");
+ if(models.includes(current))phoneModel.value=current;
+ phoneModel.disabled=!brand||!series||!models.length;
+}
+function applyPhoneFinder(){
+ const brand=phoneBrand.value,series=phoneSeries.value,model=phoneModel.value;
+ const seriesName=series&&series!=="__unassigned"?(products.flatMap(p=>availableFinderVariants(p)).find(v=>v.seriesId===series)?.seriesName||""):"";
+ search.value=model||seriesName||brand||"";
+ search.dispatchEvent(new Event("input",{bubbles:true}));
+ if(search.value)productGrid.scrollIntoView({behavior:"smooth",block:"start"});
+}
+refreshPhoneBrands();
+window.addEventListener("syndee-products-updated",event=>{
+ products=event.detail||window.SYNDEE_PRODUCTS||[];
+ refreshPhoneBrands();
 });
-
-document.getElementById("clearPhoneModel")
-.addEventListener("click", () => {
-phoneModel.value = "";
-search.value = "";
-search.dispatchEvent(new Event("input", {bubbles:true}));
+phoneBrand.addEventListener("change",()=>{phoneSeries.value="";phoneModel.value="";refreshPhoneSeries();applyPhoneFinder();});
+phoneSeries.addEventListener("change",()=>{phoneModel.value="";refreshPhoneModels();applyPhoneFinder();});
+phoneModel.addEventListener("change",applyPhoneFinder);
+document.getElementById("clearPhoneModel").addEventListener("click",()=>{
+ phoneBrand.value="";phoneSeries.value="";phoneModel.value="";refreshPhoneSeries();search.value="";search.dispatchEvent(new Event("input",{bubbles:true}));
 });
 
 // PRODUCT DETAILS
