@@ -244,29 +244,34 @@ async function compressImage(file){
 productForm.addEventListener("submit",async e=>{
  e.preventDefault();const button=$("saveButton");button.disabled=true;$("formMessage").textContent="Saving product family and variants…";
  try{
-  const rows=[...$("variantRows").children],variants=[];
-  if(!rows.length)throw new Error("Add at least one model and colour combination.");
+  const groups=[...$("variantRows").children],variants=[];
+  if(!groups.length)throw new Error("Add at least one compatible phone model.");
   const form=new FormData();
   form.set("name",$("productName").value.trim());form.set("category",$("productCategory").value);form.set("brandId",$("productBrand").value);
   form.set("tag",$("productTag").value.trim());form.set("description",$("productDescription").value.trim());form.set("active",$("productActive").checked?"true":"false");
-  for(let i=0;i<rows.length;i++){
-   const row=rows[i],get=field=>row.querySelector('[data-field="'+field+'"]');
-   const stock=get("stock").value;
-   const colour=needsColour()?get("colour").value.trim():"";
-   const imageInput=get("image");
-   const file=imageInput._compressedFile||imageInput.files[0];
-   await get("images")._compressionPromise;
-   const extraFiles=get("images")._compressedFiles||[...get("images").files];
-   const removeGallery=[...row.querySelectorAll("[data-remove-gallery]:checked")].map(el=>el.dataset.removeGallery);
-   const variant={id:get("id").value||undefined,modelId:get("model").value,colour,
-    price:get("price").value,regularPrice:get("regularPrice").value,stock:stock===""?null:Number(stock),
-    sku:get("sku").value.trim(),active:get("active").checked,imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||"",imageExpected:Boolean(file)};
-   if(!variant.modelId)throw new Error("Select an exact phone model from the catalogue for every variant.");
-   if(needsColour()&&!variant.colour)throw new Error("Every phone cover variant needs a colour.");
-   variants.push(variant);
-   if(file)form.set("variantImage_"+i,file,file.name);
-   extraFiles.forEach(photo=>form.append("variantImages_"+i,photo,photo.name));
-   form.set("removeGallery_"+i,JSON.stringify(removeGallery));
+  let variantIndex=0;
+  for(const group of groups){
+   const modelId=group.querySelector('[data-group-field="model"]').value;
+   if(!modelId)throw new Error("Select a phone model for every model row.");
+   const rows=[...group.querySelector("[data-colour-rows]").children];
+   if(!rows.length)throw new Error("Add at least one colour or model detail row.");
+   for(const row of rows){
+    const get=field=>row.querySelector('[data-field="'+field+'"]');
+    const stock=get("stock").value,colour=needsColour()?get("colour").value.trim():"";
+    const imageInput=get("image"),file=imageInput._compressedFile||imageInput.files[0];
+    await get("images")._compressionPromise;
+    const extraFiles=get("images")._compressedFiles||[...get("images").files];
+    const removeGallery=[...row.querySelectorAll("[data-remove-gallery]:checked")].map(el=>el.dataset.removeGallery);
+    const variant={id:get("id").value||undefined,modelId,colour,price:get("price").value,regularPrice:get("regularPrice").value,
+     stock:stock===""?null:Number(stock),sku:get("sku").value.trim(),active:get("active").checked,
+     imageProductId:row.dataset.imageProductId||null,legacyImage:row.dataset.legacyImage||"",imageExpected:Boolean(file)};
+    if(needsColour()&&!variant.colour)throw new Error("Every phone cover colour row needs a colour.");
+    variants.push(variant);
+    if(file)form.set("variantImage_"+variantIndex,file,file.name);
+    extraFiles.forEach(photo=>form.append("variantImages_"+variantIndex,photo,photo.name));
+    form.set("removeGallery_"+variantIndex,JSON.stringify(removeGallery));
+    variantIndex++;
+   }
   }
   const familyThumbnailInput=$("familyThumbnail");
   const familyThumbnailFile=familyThumbnailInput._compressedFile||familyThumbnailInput.files[0];
@@ -286,7 +291,7 @@ productForm.addEventListener("submit",async e=>{
   }
   form.set("variants",JSON.stringify(variants));
   const endpoint=editingId?"/api/admin/products/"+encodeURIComponent(editingId):"/api/admin/products";
-  const selectedImageCount=Number(Boolean(familyThumbnailFile))+variants.reduce((n,v)=>n+Number(v.imageExpected),0)+rows.reduce((n,row)=>n+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0);
+  const selectedImageCount=Number(Boolean(familyThumbnailFile))+variants.reduce((n,v)=>n+Number(v.imageExpected),0)+groups.reduce((n,group)=>n+[...group.querySelector("[data-colour-rows]").children].reduce((m,row)=>m+(row.querySelector('[data-field="images"]')._compressedFiles||[...row.querySelector('[data-field="images"]').files]).length,0),0);
   const saved=await api(endpoint,{method:editingId?"PUT":"POST",body:form});
   if(Number(saved.imagesSaved||0)!==selectedImageCount)throw new Error("Product details were saved, but the server could not confirm every selected photo. Please edit the product and retry the photo upload.");
   if(Number(saved.videosSaved||0)!==Number(Boolean(familyVideoFile)))throw new Error("Product details were saved, but the server could not confirm the selected video. Please edit the product and retry the video upload.");
