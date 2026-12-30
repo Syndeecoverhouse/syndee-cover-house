@@ -460,20 +460,32 @@ function refreshPhoneModels(){
  if(models.includes(current))phoneModel.value=current;
  phoneModel.disabled=!brand||!series||!models.length;
 }
-function applyPhoneFinder(){
- const brand=phoneBrand.value,series=phoneSeries.value,model=phoneModel.value;
- const seriesName=series&&series!=="__unassigned"?(products.flatMap(p=>availableFinderVariants(p)).find(v=>v.seriesId===series)?.seriesName||""):"";
- search.value=model||seriesName||brand||"";
+function clearPhoneFinderResults(){
+ search.value="";
  search.dispatchEvent(new Event("input",{bubbles:true}));
- if(search.value)productGrid.scrollIntoView({behavior:"smooth",block:"start"});
+}
+function applyPhoneFinder(){
+ const model=phoneModel.value;
+ if(!model)return;
+ search.value=model;
+ search.dispatchEvent(new Event("input",{bubbles:true}));
+ productGrid.scrollIntoView({behavior:"smooth",block:"start"});
 }
 refreshPhoneBrands();
 window.addEventListener("syndee-products-updated",event=>{
  products=event.detail||window.SYNDEE_PRODUCTS||[];
  refreshPhoneBrands();
 });
-phoneBrand.addEventListener("change",()=>{phoneSeries.value="";phoneModel.value="";refreshPhoneSeries();applyPhoneFinder();});
-phoneSeries.addEventListener("change",()=>{phoneModel.value="";refreshPhoneModels();applyPhoneFinder();});
+phoneBrand.addEventListener("change",()=>{
+ phoneSeries.value="";phoneModel.value="";
+ refreshPhoneSeries();
+ clearPhoneFinderResults();
+});
+phoneSeries.addEventListener("change",()=>{
+ phoneModel.value="";
+ refreshPhoneModels();
+ clearPhoneFinderResults();
+});
 phoneModel.addEventListener("change",applyPhoneFinder);
 document.getElementById("clearPhoneModel").addEventListener("click",()=>{
  phoneBrand.value="";phoneSeries.value="";phoneModel.value="";refreshPhoneSeries();search.value="";search.dispatchEvent(new Event("input",{bubbles:true}));
